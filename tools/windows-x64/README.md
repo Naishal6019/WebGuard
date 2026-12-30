@@ -1,23 +1,23 @@
-# Bundled Windows x64 command-line tools
+# Optional Windows x64 tools
 
-These upstream Windows x64 release binaries are included so their WebGuard adapters are available immediately after cloning. WebGuard does not own or modify these tools. The applicable upstream license texts and notices are copied into `tools/licenses/`.
+Executables are intentionally not stored in this repository. GitHub secret scanning rejected compiled binaries because embedded strings matched secret patterns. For 12 pinned Go tools, use `scripts/install-go-adapters.ps1`; for the Python adapters, use `scripts/install-python-adapters.ps1`. Install remaining tools from their official upstream releases, verify published checksums when provided, and place executables on `PATH`.
 
-| Tool | Version | License notice |
+| Tool | Upstream project | Upstream license notice |
 | --- | --- | --- |
-| Amass | 5.1.3 | Apache-2.0 (`tools/licenses/Amass.txt`, `Apache-2.0.txt`) |
-| Assetfinder | 0.1.1 | MIT (`tools/licenses/Assetfinder.txt`) |
-| dnsx | 1.3.1 | MIT (`tools/licenses/DNSx.txt`) |
-| feroxbuster | 2.14.0 | MIT (`tools/licenses/Feroxbuster.txt`) |
-| ffuf | 2.3.0 | MIT (`tools/licenses/FFUF.txt`) |
-| Findomain | 11.0.0 | GPL-3.0 (`tools/licenses/Findomain.txt`, `GPL-3.0.txt`) |
-| gau | 2.2.4 | MIT (`tools/licenses/GAU.txt`) |
-| Gobuster | 3.8.2 | Apache-2.0 (`tools/licenses/Gobuster.txt`, `Apache-2.0.txt`) |
-| GoSpider | 1.1.6 | MIT (`tools/licenses/GoSpider.txt`) |
-| Hakrawler | upstream build | GPL-3.0 (`tools/licenses/Hakrawler.txt`, `GPL-3.0.txt`) |
-| ProjectDiscovery httpx | 1.13.1 | MIT (`tools/licenses/Httpx.txt`) |
-| Katana | 1.9.0 | MIT (`tools/licenses/Katana.txt`) |
-| sslscan | 2.2.5 | GPL-3.0 (`tools/licenses/SSLScan.txt`, `GPL-3.0.txt`) |
-| Subfinder | 2.17.0 | MIT (`tools/licenses/Subfinder.txt`) |
-| tlsx | 1.5.0 | MIT (`tools/licenses/TLSx.txt`) |
+| Amass | [owasp-amass/amass](https://github.com/owasp-amass/amass) | [Apache-2.0](../licenses/Amass.txt) |
+| Assetfinder | [tomnomnom/assetfinder](https://github.com/tomnomnom/assetfinder) | [MIT](../licenses/Assetfinder.txt) |
+| dnsx | [projectdiscovery/dnsx](https://github.com/projectdiscovery/dnsx) | [MIT](../licenses/DNSx.txt) |
+| feroxbuster | [epi052/feroxbuster](https://github.com/epi052/feroxbuster) | [MIT](../licenses/Feroxbuster.txt) |
+| ffuf | [ffuf/ffuf](https://github.com/ffuf/ffuf) | [MIT](../licenses/FFUF.txt) |
+| Findomain | [Findomain/Findomain](https://github.com/Findomain/Findomain) | [GPL-3.0](../licenses/Findomain.txt) |
+| gau | [lc/gau](https://github.com/lc/gau) | [MIT](../licenses/GAU.txt) |
+| Gobuster | [OJ/gobuster](https://github.com/OJ/gobuster) | [Apache-2.0](../licenses/Gobuster.txt) |
+| GoSpider | [jaeles-project/gospider](https://github.com/jaeles-project/gospider) | [MIT](../licenses/GoSpider.txt) |
+| Hakrawler | [hakluke/hakrawler](https://github.com/hakluke/hakrawler) | [GPL-3.0](../licenses/Hakrawler.txt) |
+| ProjectDiscovery httpx | [projectdiscovery/httpx](https://github.com/projectdiscovery/httpx) | [MIT](../licenses/Httpx.txt) |
+| Katana | [projectdiscovery/katana](https://github.com/projectdiscovery/katana) | [MIT](../licenses/Katana.txt) |
+| sslscan | [rbsec/sslscan](https://github.com/rbsec/sslscan) | [GPL-3.0](../licenses/SSLScan.txt) |
+| Subfinder | [projectdiscovery/subfinder](https://github.com/projectdiscovery/subfinder) | [MIT](../licenses/Subfinder.txt) |
+| tlsx | [projectdiscovery/tlsx](https://github.com/projectdiscovery/tlsx) | [MIT](../licenses/TLSx.txt) |
 
-Other platforms should install their platform-specific upstream builds and put them on `PATH`. `waybackurls` is not bundled because its upstream repository does not publish a license.
+The `waybackurls` adapter is also optional; its upstream repository currently does not publish a license.
