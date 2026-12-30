@@ -1,0 +1,14 @@
+.venv/
+.tool-venv/
+.fierce-venv/
+.toolchain/
+venv/
+__pycache__/
+*.py[cod]
+.git/
+reports/*.json
+webguard.db
+wordlists/custom/**/*.txt
+wordlists/adapter_runs/
+test-results/
+.pytest_cache/

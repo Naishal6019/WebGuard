@@ -1,0 +1,19 @@
+services:
+  webguard:
+    build: .
+    container_name: webguard
+    network_mode: host
+    environment:
+      - APP_ENV=production
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY before starting WebGuard}
+      - HOST=127.0.0.1
+      - PORT=5000
+      - WEBLOCAL_ALLOW=false
+    volumes:
+      - webguard_reports:/app/reports
+      - webguard_custom_wordlists:/app/wordlists/custom
+    restart: unless-stopped
+
+volumes:
+  webguard_reports:
+  webguard_custom_wordlists:

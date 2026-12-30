@@ -1,0 +1,13 @@
+{
+  "dkim_selectors": ["default", "selector1", "selector2", "google", "k1", "mail", "s1", "s2", "dkim", "mandrill", "sendgrid"],
+  "srv_services": [
+    "_sip._tls", "_autodiscover._tcp", "_ldap._tcp",
+    "_kerberos._tcp", "_xmpp-server._tcp", "_imaps._tcp", "_submission._tcp"
+  ],
+  "cloud_takeover_cnames": [
+    "github.io", "s3.amazonaws.com", "herokuapp.com", "azurewebsites.net",
+    "ghost.io", "surge.sh", "pantheonsite.io", "zendesk.com",
+    "readme.io", "freshdesk.com", "unbouncepages.com", "bitbucket.io",
+    "myshopify.com", "cloudfront.net", "fastly.net"
+  ]
+}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Recon & Enumeration Toolbox · WebGuard{% endblock %}
+{% block content %}
+<main class="page-container toolbox-page">
+  <section class="hero-banner" aria-labelledby="toolbox-title">
+    <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> WebGuard native tools</p>
+    <h1 class="hero-title" id="toolbox-title">Recon &amp; Enumeration</h1>
+    <p class="hero-subtitle">Map a website’s public attack surface, enumerate exposed assets and routes, then review security weaknesses supported by the collected evidence.</p>
+  </section>
+
+  <section class="features-grid toolbox-grid" aria-label="Reconnaissance and enumeration workflows">
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">01 · WEB RECON</span><h2>Website surface scan</h2>
+      <p>Collect DNS and response metadata, identify technologies and edge signatures, crawl same-host links and forms, enumerate common paths and backups, and review selected ports.</p>
+      <a class="btn-action" href="{{ url_for('index') }}">Scan a website →</a>
+    </article>
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">02 · PATH ENUMERATION</span><h2>Directory discovery</h2>
+      <p>Run a focused path pass with a selectable wordlist, a custom list, bounded request settings, and a filterable response inventory.</p>
+      <a class="btn-action" href="{{ url_for('directory_discovery') }}">Discover web paths →</a>
+    </article>
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">03 · HOST ENUMERATION</span><h2>Subdomain discovery</h2>
+      <p>Generate bounded candidate subdomains, resolve DNS, and optionally use passive public sources. Public lookups are opt-in; private and reserved results are excluded from active probing.</p>
+      <a class="btn-action" href="{{ url_for('subdomains') }}">Discover subdomains →</a>
+    </article>
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">04 · EVIDENCE REVIEW</span><h2>Findings &amp; history</h2>
+      <p>Review observed evidence, per-check coverage, severity, confidence, remediation notes, and changes between saved scans.</p>
+      <a class="btn-action" href="{{ url_for('history') }}">Open scan history →</a>
+    </article>
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">05 · CUSTOM INPUT</span><h2>Purpose-built wordlists</h2>
+      <p>Choose SecLists paths for web content, API routes, or DNS prefixes. Paste entries into a scan or manage reusable text files in the archive.</p>
+      <a class="btn-action" href="{{ url_for('history') }}">Manage wordlists →</a>
+    </article>
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">06 · STANDALONE TOOLS</span><h2>Recon tools console</h2>
+      <p>Run individual DNS/AXFR, Port, TLS, VHost, and Parameter Mining checks directly, upload custom .txt wordlists, and inspect saved discovery runs.</p>
+      <a class="btn-action" href="{{ url_for('recon_tools') }}">Open recon tools →</a>
+    </article>
+  </section>
+
+  <section class="review-panel toolbox-note">
+    <h2>What WebGuard flags from its findings</h2>
+    <p>Examples include missing security headers, TLS and cookie configuration issues, risky CORS behavior, exposed files or backups, DNS mail-policy gaps, and API or JWT exposure indicators. Some checks use low-impact same-host requests; findings are leads to verify, not proof of exploitability.</p>
+    <p class="muted-desc">WebGuard is a standalone Python application. Its built-in modules run locally in-process; it does not depend on Kali or launch external scanners.</p>
+  </section>
+</main>
+{% endblock %}

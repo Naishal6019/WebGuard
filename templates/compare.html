@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Compare reports · WebGuard{% endblock %}
+{% block content %}
+<main class="page-container review-page">
+  <header>
+    <a href="{{ url_for('history') }}" class="view-all-link">Back to history</a>
+    <h1>Compare reports</h1>
+    <p>Choose two reports for the same recorded target URL. Use the older report as your baseline.</p>
+  </header>
+  {% if scans|length < 2 %}
+    <p>You need at least two saved reports to compare findings.</p>
+  {% else %}
+    <form class="review-layout review-panel" method="get" action="{{ url_for('compare_reports') }}">
+      {% for name, label, selected in [('baseline', 'Baseline report', baseline_id), ('comparison', 'Comparison report', comparison_id)] %}
+        <label for="{{ name }}">{{ label }}
+          <select required id="{{ name }}" name="{{ name }}">
+            <option value="">Choose a report</option>
+            {% for scan in scans %}
+              <option value="{{ scan.id }}"{% if selected == scan.id %} selected{% endif %}>{{ scan.scanned_at }} · {{ scan.url }} · {{ scan.id }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      {% endfor %}
+      <button type="submit" class="btn-action">Compare findings</button>
+    </form>
+  {% endif %}
+  {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  {% if rows is not none %}
+    <section class="review-panel">
+      <h2>Finding changes</h2>
+      <p>{% for label, status in coverage %}{{ label }} coverage: {{ status }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      {% if coverage_checks %}<details><summary>Compare check coverage</summary><div class="table-responsive"><table class="data-table"><thead><tr><th scope="col">Check</th><th scope="col">Baseline</th><th scope="col">Comparison</th></tr></thead><tbody>{% for check in coverage_checks %}<tr><td>{{ check.name }}</td><td>{{ check.baseline }}</td><td>{{ check.comparison }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+      <p>Matches use the rule ID and finding title. A finding absent from the comparison report still needs manual verification before you mark it fixed.</p>
+      {% if rows %}
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead><tr><th scope="col">Finding</th><th scope="col">Baseline</th><th scope="col">Comparison</th><th scope="col">Change</th></tr></thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>
+                  <td><strong>{{ row.title }}</strong>{% if row.rule %}<br><small>{{ row.rule }}</small>{% endif %}</td>
+                  {% for entry in [row.before, row.after] %}
+                    <td>{% if entry %}{% for severity, count in entry.severities %}{{ count }} {{ severity }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}—{% endif %}</td>
+                  {% endfor %}
+                  <td>{{ row.change }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p>Neither report contains findings.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

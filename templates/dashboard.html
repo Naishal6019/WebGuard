@@ -1,0 +1,1236 @@
+{% extends "base.html" %}
+
+{% block title %}WebGuard Dashboard – {{ result.hostname }}{% endblock %}
+
+{% block content %}
+{% set executive_summary = result.executive_summary or {} %}
+<main class="page-container dashboard-page">
+  <div class="alert alert-info" role="status">
+    {% if result.coverage %}
+      Coverage: {{ result.coverage.status }} — {{ result.coverage.completed }} completed, {{ result.coverage.partial }} partial, {{ result.coverage.failed }} failed, {{ result.coverage.skipped }} skipped. {{ result.coverage.requests_sent or 0 }}/{{ result.coverage.request_limit or 300 }} outbound requests used; {{ result.coverage.request_failure_count or 0 }} request/response issues (up to {{ result.coverage.request_failure_limit or 100 }} details recorded). Rate limited: {{ 'yes' if result.coverage.rate_limited else 'no' }}. {% if result.coverage.retry_after %}Retry-After: {{ result.coverage.retry_after }}. {% endif %}HTTP statuses: {{ result.coverage.http_status_counts or {} }}. {{ result.coverage.note }}
+      {% if result.coverage.checks %}
+      <details style="margin-top:8px"><summary>Check-by-check coverage</summary>
+        <div class="table-responsive" style="margin-top:8px"><table class="data-table">
+          <thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Diagnostics</th><th scope="col">Details</th></tr></thead>
+          <tbody>{% for check in result.coverage.checks %}<tr><td>{{ check.name }}</td><td>{{ check.status }}</td><td>{{ check.duration_ms }} ms</td><td>{{ check.diagnostics }}</td><td>{{ check.error or '—' }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </details>
+      {% endif %}
+    {% else %}
+      This older report has no coverage record. Failed checks may not be visible.
+    {% endif %}
+  </div>
+
+  <!-- Target Header Bar -->
+  <section class="target-header-panel">
+    <div class="target-info">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom: 8px;">
+        <div class="target-status-pill">HTTP {{ result.status_code }}</div>
+        {% if result.waf_info and result.waf_info.is_behind_waf %}
+          <span class="badge" style="background: rgba(14, 165, 233, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px;">
+            &#x1F6E1;&#xFE0F; {{ result.waf_info.primary_waf }}
+          </span>
+        {% else %}
+          <span class="badge" style="background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px;">
+            &#x1F310; Direct Origin
+          </span>
+        {% endif %}
+        {% if result.asn_data and result.asn_data.asn != 'Unknown' %}
+          <span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px;">
+            &#x1F310; {{ result.asn_data.asn }} ({{ result.asn_data.org[:18] }})
+          </span>
+        {% endif %}
+      </div>
+      <h1 class="target-title">{{ result.url }}</h1>
+      <p class="target-meta">
+        <span><b>Target IP:</b> {{ result.resolved_ip }}</span> &bull; 
+        <span><b>Title:</b> {{ result.page_title }}</span> &bull; 
+        <span><b>Depth:</b> {{ result.discovery_profile|default('standard')|title }}</span> &bull; 
+        <span><b>Path list:</b> {{ result.web_wordlist|default('auto')|replace('_', ' ')|title }}</span> &bull;
+        <span><b>Duration:</b> {{ result.duration_seconds }}s</span> &bull;
+        <span><b>Scanned:</b> {{ result.scanned_at }}</span>
+      </p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-action" onclick="copyTargetUrl(this)" aria-label="Copy target URL">Copy target</button>
+      {% set previous_scan = history_trend | rejectattr('id', 'equalto', scan_id) | first if history_trend else none %}
+      {% if previous_scan %}<a href="{{ url_for('compare_reports', baseline=previous_scan.id, comparison=scan_id) }}" class="btn-action">Compare latest</a>{% endif %}
+      <a href="{{ url_for('export_pdf', scan_id=scan_id) }}" class="btn-action btn-pdf">
+        <span>&#x1F4C4;</span> Download PDF Report
+      </a>
+      <a href="{{ url_for('export_sarif', scan_id=scan_id) }}" target="_blank" class="btn-action btn-json" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">
+        <span>&#x1F4CB;</span> Export SARIF
+      </a>
+      <a href="{{ url_for('export_json', scan_id=scan_id) }}" target="_blank" class="btn-action btn-json">
+        <span>&#x1F47E;</span> Export JSON
+      </a>
+      <button onclick="window.print()" class="btn-action btn-print">
+        <span>&#x1F5B6;</span> Print
+      </button>
+      <a href="{{ url_for('index') }}" class="btn-action btn-rescan">
+        <span>&#x21BA;</span> New Scan
+      </a>
+    </div>
+  </section>
+
+  {% if result.wordlist_usage %}
+  <section class="review-panel wordlist-usage-panel" aria-label="Path wordlist usage">
+    <p class="section-kicker">ENUMERATION INPUT</p>
+    <h2>Path wordlist usage</h2>
+    <p class="muted-desc">{{ result.wordlist_usage.custom_entries_used }} of {{ result.wordlist_usage.custom_entries_provided }} custom entries were included in the scan pass; {{ result.wordlist_usage.custom_entries_checked }} were actually checked. {{ result.wordlist_usage.paths_checked }} of {{ result.wordlist_usage.paths_included }} total paths were checked. The request ceiling or target rate limiting can stop a pass early.</p>
+  </section>
+  {% endif %}
+
+  <!-- Score & Posture Metric Cards -->
+  <section class="metrics-grid">
+    <div class="metric-card score-card">
+      <div class="score-circle score-{{ 'good' if result.score >= 80 else 'medium' if result.score >= 60 else 'danger' }}">
+        <div class="score-number">{{ result.score }}</div>
+        <div class="score-label">/ 100</div>
+      </div>
+      <div class="grade-wrapper">
+        <span class="grade-label">Heuristic grade</span>
+        <span class="grade-badge-lg grade-{{ result.grade }}">{{ result.grade }}</span>
+      </div>
+    </div>
+
+    <div class="metric-card severity-card">
+      <h3>Findings by Severity</h3>
+      <div class="severity-bars">
+        <div class="sev-item">
+          <div class="sev-meta">
+            <span class="badge badge-critical">Critical</span>
+            <b>{{ result.counts.Critical }}</b>
+          </div>
+          <div class="progress-track"><div class="progress-fill fill-critical" style="width: {{ [result.counts.Critical * 25, 100]|min }}%"></div></div>
+        </div>
+        <div class="sev-item">
+          <div class="sev-meta">
+            <span class="badge badge-high">High</span>
+            <b>{{ result.counts.High }}</b>
+          </div>
+          <div class="progress-track"><div class="progress-fill fill-high" style="width: {{ [result.counts.High * 20, 100]|min }}%"></div></div>
+        </div>
+        <div class="sev-item">
+          <div class="sev-meta">
+            <span class="badge badge-medium">Medium</span>
+            <b>{{ result.counts.Medium }}</b>
+          </div>
+          <div class="progress-track"><div class="progress-fill fill-medium" style="width: {{ [result.counts.Medium * 15, 100]|min }}%"></div></div>
+        </div>
+        <div class="sev-item">
+          <div class="sev-meta">
+            <span class="badge badge-low">Low</span>
+            <b>{{ result.counts.Low }}</b>
+          </div>
+          <div class="progress-track"><div class="progress-fill fill-low" style="width: {{ [result.counts.Low * 10, 100]|min }}%"></div></div>
+        </div>
+        <div class="sev-item">
+          <div class="sev-meta">
+            <span class="badge badge-info">Info</span>
+            <b>{{ result.counts.Info }}</b>
+          </div>
+          <div class="progress-track"><div class="progress-fill fill-info" style="width: {{ [result.counts.Info * 10, 100]|min }}%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="metric-card executive-card">
+      <h3>Executive Summary</h3>
+      <div class="posture-status posture-{{ 'good' if result.score >= 80 else 'medium' if result.score >= 60 else 'danger' }}">
+        {{ executive_summary.status or 'Summary unavailable' }}
+      </div>
+      {% if executive_summary.summary %}<p class="summary-text">{{ executive_summary.summary }}</p>{% endif %}
+      <p class="summary-text">Automated checks have limited coverage. Review evidence and independently verify findings.</p>
+    </div>
+  </section>
+
+  {% if result.cve_context %}
+  <section class="review-panel cve-context-panel" aria-labelledby="cve-context-title">
+    <div class="panel-header"><div><p class="section-kicker">Version intelligence</p><h2 id="cve-context-title">Potential CVE matches</h2></div><span class="badge badge-info">{{ result.cve_context.status|replace('_', ' ')|title }}</span></div>
+    <p class="muted-desc">{{ result.cve_context.message }} Matches are based on an exact version exposed in a response header and NVD CPE criteria. Verify the installed component and affected configuration before treating a match as applicable.</p>
+    {% if result.cve_context.matches %}
+    <div class="table-responsive"><table class="data-table">
+      <thead><tr><th scope="col">CVE</th><th scope="col">Observed software</th><th scope="col">CVSS</th><th scope="col">Summary</th></tr></thead>
+      <tbody>{% for match in result.cve_context.matches %}<tr>
+        <td><a href="{{ match.url }}" target="_blank" rel="noopener noreferrer">{{ match.cve_id }}</a>{% if match.cisa_kev %}<br><span class="badge badge-high" title="Listed in CISA's Known Exploited Vulnerabilities catalog">CISA KEV</span>{% endif %}</td>
+        <td>{{ match.product }} {{ match.version }}<br><small>{{ match.evidence }}</small></td>
+        <td>{{ match.cvss_score if match.cvss_score is not none else 'Unscored' }} {{ match.severity }}</td>
+        <td>{{ match.description }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <!-- Detailed Findings Section with Severity Filtering -->
+  <section class="findings-panel">
+    <div class="findings-header">
+      <h2>Vulnerability Findings ({{ result.findings|length }})</h2>
+      <div class="filter-pills" id="findingsFilter">
+        <button class="filter-pill active" onclick="filterFindings('all', this)">All ({{ result.findings|length }})</button>
+        {% if result.counts.Critical %}<button class="filter-pill pill-critical" onclick="filterFindings('Critical', this)">Critical ({{ result.counts.Critical }})</button>{% endif %}
+        {% if result.counts.High %}<button class="filter-pill pill-high" onclick="filterFindings('High', this)">High ({{ result.counts.High }})</button>{% endif %}
+        {% if result.counts.Medium %}<button class="filter-pill pill-medium" onclick="filterFindings('Medium', this)">Medium ({{ result.counts.Medium }})</button>{% endif %}
+        {% if result.counts.Low %}<button class="filter-pill pill-low" onclick="filterFindings('Low', this)">Low ({{ result.counts.Low }})</button>{% endif %}
+        {% if result.counts.Info %}<button class="filter-pill pill-info" onclick="filterFindings('Info', this)">Info ({{ result.counts.Info }})</button>{% endif %}
+      </div>
+    </div>
+
+    <div class="findings-toolbar" role="search" aria-label="Filter findings">
+      <label class="finding-search-wrap"><span class="visually-hidden">Search findings</span><input id="findingSearch" type="search" placeholder="Search title, evidence, CWE, or recommendation" autocomplete="off"></label>
+      <label class="finding-sort-wrap">Sort
+        <select id="findingSort" aria-label="Sort findings">
+          <option value="severity">Severity</option><option value="title">Title</option><option value="confidence">Confidence</option>
+        </select>
+      </label>
+      {% if saved_in_history %}<button type="button" class="btn-action" onclick="toggleFindingDetails(this)">Expand reviews</button>{% endif %}
+      <span id="findingResultCount" class="finding-result-count" aria-live="polite">{{ result.findings|length }} findings</span>
+    </div>
+
+    {% if result.findings %}
+      <div class="findings-list">
+        {% for f in result.findings %}
+        <article class="finding-card sev-{{ f.severity }}" id="finding-{{ loop.index0 }}" data-severity="{{ f.severity }}" data-title="{{ f.title|lower }}" data-confidence="{{ f.confidence or 'unknown' }}">
+          <div class="finding-header">
+            <div class="finding-title-group">
+              <span class="badge badge-{{ f.severity|lower }}">{{ f.severity }}</span>
+              <h3 class="finding-title">{{ f.title }}</h3>
+            </div>
+            {% if f.confidence %}<p class="muted-desc"><b>Confidence:</b> {{ f.confidence|title }} · <b>Validation:</b> {{ f.validation|replace('_', ' ') }}</p>{% endif %}
+            <div class="finding-tags">
+              <span class="tag-owasp">{{ f.owasp }}</span>
+              <span class="tag-cwe">{{ f.cwe }}</span>
+            </div>
+          </div>
+
+          <div class="finding-body">
+            <p class="finding-desc">{{ f.details }}</p>
+
+            {% if f.threat_scenario %}
+            <!-- Deep Threat Vector & Impact Analysis -->
+            <div class="threat-intel-box" style="background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; border-radius: 8px; padding: 14px; margin-bottom: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+                <span style="font-size: 11px; font-weight:800; color: #f59e0b; text-transform:uppercase;">&#x26A1; Threat Model & Impact Analysis</span>
+                {% if f.cvss_score %}
+                <span class="badge badge-{{ 'critical' if f.cvss_score >= 8.5 else 'high' if f.cvss_score >= 6.5 else 'medium' if f.cvss_score >= 4.0 else 'low' }}">
+                  CVSS {{ f.cvss_score }} ({{ f.cvss_vector }})
+                </span>
+                {% endif %}
+              </div>
+              <p style="font-size: 13px; color: #cbd5e1; margin-bottom: 8px;"><b>Exploitation Scenario:</b> {{ f.threat_scenario }}</p>
+              <div style="font-size: 12px; color: #94a3b8; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin-top: 6px;">
+                <div><b>Prerequisites:</b> {{ f.prerequisites }}</div>
+                <div><b>Technical Blast Radius:</b> {{ f.blast_radius }}</div>
+              </div>
+              {% if f.compliance %}
+              <div style="margin-top: 8px; font-size: 11px; color: #64748b;">
+                <b>Regulatory Compliance Flags:</b> {{ f.compliance|join(' &bull; ') }}
+              </div>
+              {% endif %}
+            </div>
+            {% endif %}
+
+            {% if f.evidence %}
+            <div class="finding-evidence">
+              <div class="evidence-label">Detected Evidence:</div>
+              <pre class="evidence-box"><code>{{ f.evidence }}</code></pre>
+            </div>
+            {% endif %}
+
+            {% if saved_in_history %}
+              {% set review = finding_reviews.get(loop.index0, {}) %}
+              <details class="finding-review">
+                <summary>Review · {{ review_statuses.get(review.get('status'), 'Unreviewed') }}</summary>
+                <form class="review-layout" method="post" action="{{ url_for('review_finding', scan_id=scan_id, finding_index=loop.index0) }}">
+                  <label>Status
+                    <select name="status">
+                      {% for value, label in review_statuses.items() %}
+                        <option value="{{ value }}"{% if review.get('status') == value %} selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <label>Owner
+                    <input type="text" name="owner" maxlength="120" value="{{ review.get('owner', '') }}">
+                  </label>
+                  <label class="review-full">Notes
+                    <textarea name="notes" rows="3" maxlength="2000">{{ review.get('notes', '') }}</textarea>
+                  </label>
+                  <button type="submit" class="btn-action">Save review</button>
+                </form>
+              </details>
+            {% endif %}
+
+            <div class="finding-remediation">
+              <div class="rem-label">&#x1F4A1; Remediation Guidance:</div>
+              <p class="rem-text">{{ f.recommendation }}</p>
+
+              {% if f.remediation_configs %}
+              <div class="code-snippets-panel">
+                <div class="snippet-header">Configuration / Code Fix:</div>
+                {% for tech_name, code_snip in f.remediation_configs.items() %}
+                <div class="snippet-block">
+                  <div class="snippet-title-bar">
+                    <span>{{ tech_name }}</span>
+                    <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                  </div>
+                  <pre class="code-pre"><code>{{ code_snip }}</code></pre>
+                </div>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-findings">
+        <h3>No findings in this report</h3>
+        <p>Check the coverage summary to see what this assessment can tell you.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Technical Audit Tabs Section -->
+  <section class="tech-audit-panel">
+    <div class="tab-buttons">
+      <button class="tab-btn active" onclick="openAuditTab(event, 'tabTopology')">&#x1F578;&#xFE0F; Topology Map</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabHeaders')">Security Headers</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabTls')">SSL/TLS Audit</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabCookies')">Cookies & CORS</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabRecon')">Tech & Recon</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabAttackSurface')">Attack Surface & Crawl</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabApiAudits')">&#x26A1; API & GraphQL</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabBackups')">&#x1F4BE; Backup Permutations</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabJwt')">&#x1F511; JWT Analyzer</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabBuckets')">&#x1F4E6; S3 & Storage</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabDns')">DNS & Email Security</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabPorts')">Open Ports & Services</button>
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabExtendedRecon')">Extended Recon</button>
+      {% if history_trend %}
+      <button class="tab-btn" onclick="openAuditTab(event, 'tabHistory')">Host Progression</button>
+      {% endif %}
+    </div>
+
+    <!-- Tab 0: Attack Surface Topology Graph -->
+    <div id="tabTopology" class="tab-content active">
+      <div class="topology-header" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h3 style="margin-bottom: 4px;">Attack Surface Topology Map</h3>
+          <p class="muted-desc" style="font-size: 13px;">Interactive perimeter graph mapping entry points, edge gateways, open ports, and risk vectors.</p>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <span class="badge" style="background: rgba(14, 165, 233, 0.15); color: var(--accent-cyan); border: 1px solid rgba(14, 165, 233, 0.3);">
+            {{ result.counts.Critical + result.counts.High + result.counts.Medium + result.counts.Low + result.counts.Info }} Surface Nodes
+          </span>
+        </div>
+      </div>
+
+      <div class="topology-container" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; position: relative; overflow: hidden;">
+        <!-- SVG Graphic -->
+        <svg viewBox="0 0 900 520" style="width: 100%; height: auto; min-height: 440px; display: block;" id="topologySvg">
+          <defs>
+            <linearGradient id="gradTarget" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0284c7" />
+              <stop offset="100%" stop-color="#0f172a" />
+            </linearGradient>
+            <linearGradient id="gradWaf" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <linearGradient id="gradPort" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#10b981" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <linearGradient id="gradRisk" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ef4444" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <linearGradient id="gradApi" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <linearGradient id="gradDns" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#f59e0b" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+            <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feComposite in="SourceGraphic" in2="blur" operator="over" />
+            </filter>
+            <filter id="glowRed" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feComposite in="SourceGraphic" in2="blur" operator="over" />
+            </filter>
+          </defs>
+
+          <!-- Connecting Lines -->
+          <path d="M 450 260 Q 300 200 220 120" stroke="rgba(56, 189, 248, 0.4)" stroke-width="2" stroke-dasharray="4,4" fill="none" />
+          <path d="M 450 260 Q 280 320 200 400" stroke="rgba(16, 185, 129, 0.4)" stroke-width="2" stroke-dasharray="4,4" fill="none" />
+          <path d="M 450 260 Q 620 180 700 120" stroke="rgba(168, 85, 247, 0.4)" stroke-width="2" stroke-dasharray="4,4" fill="none" />
+          <path d="M 450 260 L 450 90" stroke="rgba(245, 158, 11, 0.4)" stroke-width="2" stroke-dasharray="4,4" fill="none" />
+          <path d="M 450 260 Q 640 330 720 400" stroke="rgba(239, 68, 68, 0.4)" stroke-width="2" stroke-dasharray="4,4" fill="none" />
+
+          <!-- Center Node: Target Host -->
+          <g class="topo-node" onclick="showNodeDetails('target')" style="cursor: pointer;">
+            <circle cx="450" cy="260" r="54" fill="url(#gradTarget)" stroke="#38bdf8" stroke-width="3" filter="url(#glowCyan)" />
+            <circle cx="450" cy="260" r="62" fill="none" stroke="rgba(56, 189, 248, 0.25)" stroke-width="1.5" stroke-dasharray="6,4">
+              <animateTransform attributeName="transform" type="rotate" from="0 450 260" to="360 450 260" dur="25s" repeatCount="indefinite"/>
+            </circle>
+            <text x="450" y="250" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="700" font-family="'JetBrains Mono', monospace">
+              {{ result.hostname[:16] ~ ('...' if result.hostname|length > 16 else '') }}
+            </text>
+            <text x="450" y="272" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="sans-serif">
+              Grade {{ result.grade }} &bull; {{ result.score }}/100
+            </text>
+          </g>
+
+          <!-- Node 1: Edge / WAF (top-left) -->
+          <g class="topo-node" onclick="showNodeDetails('waf')" style="cursor: pointer;">
+            <circle cx="220" cy="120" r="42" fill="url(#gradWaf)" stroke="#38bdf8" stroke-width="2" />
+            <text x="220" y="112" text-anchor="middle" fill="#38bdf8" font-size="16">&#x1F6E1;&#xFE0F;</text>
+            <text x="220" y="128" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">Edge / WAF</text>
+            <text x="220" y="142" text-anchor="middle" fill="#94a3b8" font-size="9">
+              {{ result.waf_info.primary_waf[:14] if result.waf_info else 'Direct Origin' }}
+            </text>
+          </g>
+
+          <!-- Node 2: Ports / Services (bottom-left) -->
+          <g class="topo-node" onclick="showNodeDetails('ports')" style="cursor: pointer;">
+            <circle cx="200" cy="400" r="42" fill="url(#gradPort)" stroke="#10b981" stroke-width="2" />
+            <text x="200" y="392" text-anchor="middle" fill="#10b981" font-size="16">&#x1F50C;</text>
+            <text x="200" y="408" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">Open Ports</text>
+            <text x="200" y="422" text-anchor="middle" fill="#94a3b8" font-size="9">
+              {{ result.open_ports|length }} Active
+            </text>
+          </g>
+
+          <!-- Node 3: DNS Security (top center) -->
+          <g class="topo-node" onclick="showNodeDetails('dns')" style="cursor: pointer;">
+            <circle cx="450" cy="90" r="38" fill="url(#gradDns)" stroke="#f59e0b" stroke-width="2" />
+            <text x="450" y="84" text-anchor="middle" fill="#f59e0b" font-size="16">&#x1F4E7;</text>
+            <text x="450" y="99" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">DNS & Email</text>
+            <text x="450" y="112" text-anchor="middle" fill="#94a3b8" font-size="9">
+              {{ 'DMARC: ' ~ result.dns_data.dmarc_policy if result.dns_data and result.dns_data.dmarc_policy else 'SPF / DMARC' }}
+            </text>
+          </g>
+
+          <!-- Node 4: API & Crawled Routes (top-right) -->
+          <g class="topo-node" onclick="showNodeDetails('api')" style="cursor: pointer;">
+            <circle cx="700" cy="120" r="42" fill="url(#gradApi)" stroke="#c084fc" stroke-width="2" />
+            <text x="700" y="112" text-anchor="middle" fill="#c084fc" font-size="16">&#x26A1;</text>
+            <text x="700" y="128" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">API & Routes</text>
+            <text x="700" y="142" text-anchor="middle" fill="#94a3b8" font-size="9">
+              {{ result.crawler_data.internal_links_count if result.crawler_data else 0 }} Endpoints
+            </text>
+          </g>
+
+          <!-- Node 5: Risk & Vulnerabilities (bottom-right) -->
+          <g class="topo-node" onclick="showNodeDetails('risk')" style="cursor: pointer;">
+            <circle cx="720" cy="400" r="46" fill="url(#gradRisk)" stroke="#ef4444" stroke-width="2" filter="url(#glowRed)" />
+            <text x="720" y="392" text-anchor="middle" fill="#ef4444" font-size="16">&#x26A0;&#xFE0F;</text>
+            <text x="720" y="408" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">Vulnerabilities</text>
+            <text x="720" y="422" text-anchor="middle" fill="#fca5a5" font-size="9">
+              {{ result.counts.Critical }} Crit / {{ result.counts.High }} High
+            </text>
+          </g>
+        </svg>
+
+        <!-- Interactive Node Inspector Box -->
+        <div id="topoInspector" style="margin-top: 16px; background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div id="inspectorTitle" style="font-weight: 700; font-size: 14px; color: var(--accent-cyan);">&#x1F50D; Click any node to inspect attack surface properties</div>
+            <div id="inspectorBody" style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">
+              The topology map illustrates entry points and defensive boundaries discovered on {{ result.hostname }}.
+            </div>
+          </div>
+          <button onclick="resetInspector()" class="btn-table" style="font-size: 11px;">Reset View</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 1: Headers -->
+    <div id="tabHeaders" class="tab-content">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Header Name</th>
+            <th>Status</th>
+            <th>Value / Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in result.headers_table %}
+          <tr>
+            <td><code>{{ h.name }}</code></td>
+            <td>
+              <span class="status-pill status-{{ 'present' if h.status == 'Present' else 'missing' }}">
+                {{ h.status }}
+              </span>
+            </td>
+            <td>
+              {% if h.status == 'Present' %}
+                <code class="val-code">{{ h.value }}</code>
+              {% else %}
+                <span class="muted-desc">{{ h.description }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tab 2: SSL/TLS -->
+    <div id="tabTls" class="tab-content">
+      {% if result.tls_info %}
+      <div class="audit-details-grid">
+        <div class="detail-box">
+          <label>TLS Status:</label>
+          <div class="val">{{ result.tls_info.status }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Negotiated Protocol:</label>
+          <div class="val">{{ result.tls_info.protocol }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Cipher Suite:</label>
+          <div class="val">{{ result.tls_info.cipher }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Certificate Issuer:</label>
+          <div class="val">{{ result.tls_info.issuer }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Certificate Subject:</label>
+          <div class="val">{{ result.tls_info.subject }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Expiration Date:</label>
+          <div class="val">{{ result.tls_info.expires }} 
+            {% if result.tls_info.days_left is defined and result.tls_info.days_left is not none %}
+              <span class="badge badge-{{ 'good' if result.tls_info.days_left > 30 else 'medium' if result.tls_info.days_left > 14 else 'critical' }}">
+                ({{ result.tls_info.days_left }} days left)
+              </span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% if result.tls_info.san %}
+      <div class="san-list-panel">
+        <label>Subject Alternative Names (SANs):</label>
+        <div class="san-tags">
+          {% for san in result.tls_info.san %}
+            <span class="san-tag">{{ san }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="muted-notice">This report contains no TLS data.</p>
+      {% endif %}
+    </div>
+
+    <!-- Tab 3: Cookies & CORS -->
+    <div id="tabCookies" class="tab-content">
+      <h3>Cookie Flags Assessment</h3>
+      {% if result.cookies_summary %}
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Cookie Name</th>
+              <th>Secure</th>
+              <th>HttpOnly</th>
+              <th>SameSite</th>
+              <th>Missing Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in result.cookies_summary %}
+            <tr>
+              <td><code>{{ c.name }}</code></td>
+              <td><span class="badge badge-{{ 'good' if c.secure else 'medium' }}">{{ 'Yes' if c.secure else 'No' }}</span></td>
+              <td><span class="badge badge-{{ 'good' if c.httponly else 'critical' }}">{{ 'Yes' if c.httponly else 'No' }}</span></td>
+              <td><code>{{ c.samesite }}</code></td>
+              <td>
+                {% if c.missing_flags %}
+                  <span class="badge badge-medium">{{ c.missing_flags|join(', ') }}</span>
+                {% else %}
+                  <span class="badge badge-good">Hardened</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% elif result.cookies_summary is defined %}
+        <p class="muted-notice">No Set-Cookie headers were returned on the primary response.</p>
+      {% else %}
+        <p class="muted-notice">This report contains no cookie data.</p>
+      {% endif %}
+
+      <h3 style="margin-top:24px;">CORS Configuration</h3>
+      {% if result.cors_info %}
+      <div class="audit-details-grid">
+        <div class="detail-box">
+          <label>Access-Control-Allow-Origin:</label>
+          <div class="val">{{ result.cors_info.allow_origin or 'Not Set' }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Allow Credentials:</label>
+          <div class="val">{{ 'true' if result.cors_info.allow_credentials else 'false / not set' }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Reflected Untrusted Origin:</label>
+          <div class="val"><span class="badge badge-{{ 'critical' if result.cors_info.reflected_origin else 'good' }}">{{ 'Yes (Vulnerable)' if result.cors_info.reflected_origin else 'No' }}</span></div>
+        </div>
+      </div>
+      {% else %}
+      <p class="muted-notice">This report contains no CORS data.</p>
+      {% endif %}
+    </div>
+
+    <!-- Tab 4: Tech & Recon -->
+    <div id="tabRecon" class="tab-content">
+      <h3>Edge Protection & Perimeter Gateway</h3>
+      <div class="audit-details-grid" style="margin-bottom: 24px;">
+        <div class="detail-box">
+          <label>Edge WAF / CDN Protection:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if result.waf_info and result.waf_info.is_behind_waf else 'info' }}">
+              {{ result.waf_info.primary_waf if result.waf_info else 'Direct Origin' }}
+            </span>
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>Perimeter Layer Type:</label>
+          <div class="val">{{ result.waf_info.waf_type if result.waf_info else 'Origin Server' }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Protection Status:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if result.waf_info and result.waf_info.is_behind_waf else 'medium' }}">
+              {{ 'Active Filtering' if result.waf_info and result.waf_info.is_behind_waf else 'Directly Reachable' }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {% if result.recon_data %}
+      {% set security_txt = result.recon_data.security_txt or {} %}
+      {% set robots_txt = result.recon_data.robots_txt or {} %}
+      <h3>Detected Technologies & Frameworks</h3>
+      {% if result.recon_data.technologies %}
+      <div class="tech-grid">
+        {% for t in result.recon_data.technologies %}
+        <div class="tech-card">
+          <div class="tech-name">{{ t.name }}</div>
+          <div class="tech-type">{{ t.type }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted-notice">No overt framework banners detected.</p>
+      {% endif %}
+
+      <h3 style="margin-top:24px;">Security Policies & Compliance</h3>
+      <div class="audit-details-grid" style="margin-bottom: 24px;">
+        <div class="detail-box">
+          <label>security.txt (RFC 9116):</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if security_txt.present else 'info' }}">
+              {{ ('Configured' if security_txt.present else 'Missing') if security_txt.present is defined else 'Unrecorded' }}
+            </span>
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>robots.txt Audit:</label>
+          <div class="val">
+            {{ ('Present (' ~ robots_txt.disallowed_count ~ ' disallowed rules)' if robots_txt.present else 'Not Found') if robots_txt.present is defined else 'Unrecorded' }}
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>Mixed Content Insecure Assets:</label>
+          <div class="val">{{ result.recon_data.mixed_content_count }} resource(s)</div>
+        </div>
+      </div>
+      {% else %}
+      <p class="muted-notice">This report contains no technology or policy observations.</p>
+      {% endif %}
+
+      <h3 style="margin-top:24px;">Network Ownership & Autonomous System (ASN)</h3>
+      <div class="audit-details-grid" style="margin-bottom: 24px;">
+        <div class="detail-box">
+          <label>ASN / Autonomous System:</label>
+          <div class="val">{{ result.asn_data.asn if result.asn_data else 'Unknown' }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Network Organization:</label>
+          <div class="val">{{ result.asn_data.org if result.asn_data else 'Unknown' }}</div>
+        </div>
+        <div class="detail-box">
+          <label>BGP Prefix / Location:</label>
+          <div class="val">{{ result.asn_data.network_cidr if result.asn_data else 'Unknown' }} ({{ result.asn_data.country if result.asn_data else 'Global' }})</div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:24px;">Cryptographic Favicon Hashing</h3>
+      <div class="audit-details-grid">
+        <div class="detail-box">
+          <label>Shodan MurmurHash3:</label>
+          <div class="val"><code>{{ result.favicon_data.murmur3 if result.favicon_data and result.favicon_data.found else 'Not Found' }}</code></div>
+        </div>
+        <div class="detail-box">
+          <label>MD5 Hash:</label>
+          <div class="val"><small><code>{{ result.favicon_data.md5 if result.favicon_data and result.favicon_data.found else 'N/A' }}</code></small></div>
+        </div>
+        <div class="detail-box">
+          <label>Identified Appliance:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if result.favicon_data and result.favicon_data.matched_framework else 'info' }}">
+              {{ result.favicon_data.matched_framework if result.favicon_data and result.favicon_data.matched_framework else 'Generic / Unmatched' }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 5: Attack Surface & Crawl -->
+    <div id="tabAttackSurface" class="tab-content">
+      <h3>Crawled Application Endpoints & Attack Surface</h3>
+      <p class="muted-desc">{{ result.crawler_data.external_scripts_skipped_count if result.crawler_data else 0 }} external script references were skipped because their hosts were outside the approved scan scope.</p>
+      
+      <div class="audit-details-grid" style="margin-bottom: 20px;">
+        <div class="detail-box">
+          <label>Internal Links Discovered:</label>
+          <div class="val">{{ result.crawler_data.internal_links_count if result.crawler_data else 0 }}</div>
+        </div>
+        <div class="detail-box">
+          <label>HTML Forms Located:</label>
+          <div class="val">{{ result.crawler_data.forms_count if result.crawler_data else 0 }}</div>
+        </div>
+        <div class="detail-box">
+          <label>Discovered Input Parameters:</label>
+          <div class="val">{{ result.crawler_data.discovered_parameters|length if result.crawler_data else 0 }}</div>
+        </div>
+      </div>
+
+      {% if result.crawler_data and result.crawler_data.sensitive_endpoints_found %}
+      <h4 style="margin-bottom: 10px; color: var(--color-medium);">&#x26A0; High-Value & Administrative Endpoints Responding</h4>
+      <table class="data-table" style="margin-bottom: 24px;">
+        <thead>
+          <tr>
+            <th>Endpoint Path</th>
+            <th>HTTP Status</th>
+            <th>Content-Type</th>
+            <th>Target URL</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ep in result.crawler_data.sensitive_endpoints_found %}
+          <tr>
+            <td><code>{{ ep.path }}</code></td>
+            <td><span class="badge badge-{{ 'good' if ep.status_code == 200 else 'medium' }}">HTTP {{ ep.status_code }}</span></td>
+            <td><small>{{ ep.content_type }}</small></td>
+            <td><a href="{{ ep.url }}" target="_blank" class="val-code">{{ ep.url }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+
+      {% if result.crawler_data and result.crawler_data.discovered_parameters %}
+      <h4 style="margin-bottom: 8px;">Discovered Query Parameters (Fuzzing Scope):</h4>
+      <div class="san-tags" style="margin-bottom: 20px;">
+        {% for param in result.crawler_data.discovered_parameters %}
+          <span class="san-tag" style="color: #f59e0b; border-color: rgba(245, 158, 11, 0.3);">?{{ param }}=</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if result.crawler_data and result.crawler_data.sample_links %}
+      <h4 style="margin-bottom: 8px;">Sample Crawled Internal Links:</h4>
+      <ul style="margin-left: 20px; font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin-bottom: 20px;">
+        {% for link in result.crawler_data.sample_links %}
+          <li><a href="{{ link }}" target="_blank" style="color: var(--accent-cyan); text-decoration: none;">{{ link }}</a></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if result.archive_data and result.archive_data.sample_historical_urls %}
+      <h4 style="margin-bottom: 8px; color: #c084fc;">&#x1F5C4;&#xFE0F; Passively Mined Historical Endpoints (Wayback / AlienVault - {{ result.archive_data.historical_urls_count }} found):</h4>
+      <ul style="margin-left: 20px; font-size: 13px; color: var(--text-secondary); line-height: 1.8;">
+        {% for hurl in result.archive_data.sample_historical_urls %}
+          <li><code style="color: #c084fc;">{{ hurl }}</code></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+
+    <!-- Tab 5.1: API & GraphQL Audits -->
+    <div id="tabApiAudits" class="tab-content">
+      <div style="margin-bottom: 20px;">
+        <h3>API & GraphQL Introspection Assessment</h3>
+        <p class="muted-desc" style="font-size: 13px;">Detects enabled GraphQL schema reflection, exposed Swagger/OpenAPI documentation, and REST endpoints.</p>
+      </div>
+
+      <div class="audit-details-grid" style="margin-bottom: 24px;">
+        <div class="detail-box">
+          <label>GraphQL Introspection Status:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'critical' if result.api_data and result.api_data.graphql_exposed else 'good' }}">
+              {{ 'Enabled (Vulnerable)' if result.api_data and result.api_data.graphql_exposed else 'Not Exposed / Disabled' }}
+            </span>
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>GraphQL Endpoint(s):</label>
+          <div class="val">
+            {{ result.api_data.graphql_endpoints|join(', ') if result.api_data and result.api_data.graphql_endpoints else 'None Detected' }}
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>Schema Types Extracted:</label>
+          <div class="val">
+            {{ result.api_data.discovered_types_count if result.api_data else 0 }} Types
+          </div>
+        </div>
+      </div>
+
+      {% if result.api_data and result.api_data.sample_types %}
+      <div style="margin-bottom: 24px;">
+        <h4 style="margin-bottom: 8px; color: var(--color-medium);">&#x26A0; Discovered Schema Types (Extracted via Introspection):</h4>
+        <div class="san-tags">
+          {% for t in result.api_data.sample_types %}
+            <span class="san-tag" style="border-color: rgba(168, 85, 247, 0.4); color: #c084fc;">{{ t }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <h4 style="margin-bottom: 10px;">API Documentation & Specifications</h4>
+      {% if result.api_data and result.api_data.api_docs_found %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Endpoint Path</th>
+            <th>Specification Type</th>
+            <th>Declared Routes</th>
+            <th>Direct Access</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for doc in result.api_data.api_docs_found %}
+          <tr>
+            <td><code>{{ doc.path }}</code></td>
+            <td><b>{{ doc.title }}</b></td>
+            <td><span class="badge badge-medium">{{ doc.paths_count }} paths</span></td>
+            <td><a href="{{ doc.url }}" target="_blank" class="btn-table">Inspect Spec</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted-notice">No unauthenticated Swagger UI or OpenAPI specifications were exposed at standard discovery paths.</p>
+      {% endif %}
+    </div>
+
+    <!-- Tab 5.2: Backup Permutations -->
+    <div id="tabBackups" class="tab-content">
+      <div style="margin-bottom: 20px;">
+        <h3>Source Code & Backup File Permutations</h3>
+        <p class="muted-desc" style="font-size: 13px;">Probes candidate web files with backup and editor swap extensions (.bak, .old, ~, .swp) with zero false-positive soft-404 baselining.</p>
+      </div>
+
+      {% if result.exposed_backups %}
+      <div class="empty-findings" style="background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.3); text-align: left; padding: 20px; margin-bottom: 24px;">
+        <h3 style="color: #ef4444; margin-bottom: 6px;">&#x26A0;&#xFE0F; Exposed Backup Files Identified!</h3>
+        <p style="font-size: 13px; color: var(--text-primary); margin-bottom: 12px;">The following backup files are directly accessible over HTTP and served in plaintext without execution, exposing internal application logic or database credentials:</p>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Filename</th>
+              <th>Status</th>
+              <th>Size</th>
+              <th>Evidence Preview</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in result.exposed_backups %}
+            <tr>
+              <td><code>{{ b.filename }}</code></td>
+              <td><span class="badge badge-critical">HTTP {{ b.status_code }}</span></td>
+              <td>{{ b.size_bytes }} bytes</td>
+              <td><small><code>{{ b.sample }}</code></small></td>
+              <td><a href="{{ b.url }}" target="_blank" class="btn-table">Download</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-findings">
+        <h3>No Backup Files Exposed</h3>
+        <p>All tested backup permutations (.bak, .old, ~, .swp, .save) are properly blocked, return 404, or are unreachable.</p>
+      </div>
+      {% endif %}
+
+      <div style="margin-top: 24px;">
+        <h4>Hardening Recommendation for Web Servers:</h4>
+        <p class="muted-desc" style="margin-bottom: 10px; font-size: 13px;">Add the following rules to your web server configuration to deny access to all backup extensions:</p>
+        <div class="snippet-block" style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px;">
+          <div style="display:flex; justify-content:space-between; margin-bottom: 8px;">
+            <span style="font-size:11px; font-weight:700; color:var(--accent-cyan);">NGINX CONFIGURATION</span>
+            <button onclick="copySnippet(this)" class="btn-table" style="font-size:11px;">Copy</button>
+          </div>
+          <pre><code>location ~* \.(bak|old|orig|save|swp|tmp|~)$ {
+    deny all;
+    return 404;
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 5.3: JWT Security Analyzer -->
+    <div id="tabJwt" class="tab-content">
+      <div style="margin-bottom: 20px;">
+        <h3>JSON Web Token (JWT) Security Analysis</h3>
+        <p class="muted-desc" style="font-size: 13px;">Audits captured tokens for 'alg: none' signature bypass, weak HMAC secrets, missing expiration, and sensitive claim exposure.</p>
+      </div>
+
+      {% if result.jwt_data %}
+        {% for jwt in result.jwt_data %}
+        <div class="jwt-card" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; margin-bottom: 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px;">
+            <span class="badge badge-info">{{ jwt.source }}</span>
+            <span class="badge badge-{{ 'critical' if jwt.alg == 'NONE' else 'medium' }}">Algorithm: {{ jwt.alg or 'None' }}</span>
+          </div>
+          <div style="margin-bottom: 10px;">
+            <label style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">Decoded Header:</label>
+            <pre class="evidence-box"><code>{{ jwt.header | tojson(indent=2) }}</code></pre>
+          </div>
+          <div style="margin-bottom: 10px;">
+            <label style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">Payload Claims:</label>
+            <div class="san-tags">
+              {% for k in jwt.payload_keys %}
+                <span class="san-tag" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;">{{ k }}</span>
+              {% endfor %}
+            </div>
+          </div>
+          {% if jwt.issues %}
+          <div style="margin-top: 12px;">
+            <label style="font-size:11px; font-weight:700; color:#ef4444; text-transform:uppercase;">Identified Weaknesses:</label>
+            <ul style="margin-left: 20px; font-size: 13px; color: var(--text-secondary); margin-top: 4px;">
+              {% for issue in jwt.issues %}
+                <li><b>[{{ issue.severity }}] {{ issue.title }}:</b> {{ issue.desc }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      {% else %}
+      <div class="empty-findings">
+        <h3>No Exposed JWT Tokens Detected</h3>
+        <p>No JSON Web Tokens (Bearer eyJ...) were captured in response headers, Set-Cookie attributes, or public HTML/JS scripts.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Tab 5.4: S3 & Storage Hijack -->
+    <div id="tabBuckets" class="tab-content">
+      <div style="margin-bottom: 20px;">
+        <h3>Cloud Storage References</h3>
+        <p class="muted-desc" style="font-size: 13px;">Lists storage URLs observed in the analyzed page. WebGuard does not probe external buckets or verify ownership.</p>
+      </div>
+
+      {% if result.bucket_data and result.bucket_data.dangling_buckets %}
+      <div class="empty-findings" style="background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.3); text-align: left; padding: 20px; margin-bottom: 20px;">
+        <h3 style="color: #ef4444; margin-bottom: 6px;">&#x26A0;&#xFE0F; Dangling S3 Buckets Identified!</h3>
+        <p style="font-size: 13px; color: var(--text-primary); margin-bottom: 12px;">The following buckets return 'NoSuchBucket' and can be claimed by an external attacker:</p>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Bucket Name</th>
+              <th>Status</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in result.bucket_data.dangling_buckets %}
+            <tr>
+              <td><code>{{ b.bucket_name }}</code></td>
+              <td><span class="badge badge-critical">{{ b.status }}</span></td>
+              <td><a href="{{ b.url }}" target="_blank" class="val-code">{{ b.url }}</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      {% if result.bucket_data and result.bucket_data.buckets_referenced %}
+      <h4>Referenced Storage Buckets ({{ result.bucket_data.buckets_referenced|length }} observed; external probes skipped):</h4>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Bucket Name</th>
+            <th>Status</th>
+            <th>Endpoint</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in result.bucket_data.buckets_referenced %}
+          <tr>
+            <td><code>{{ b.bucket_name }}</code></td>
+            <td><span class="badge badge-{{ 'good' if b.status == 'Active' else 'info' }}">{{ b.status }}</span></td>
+            <td><a href="{{ b.url }}" target="_blank" class="val-code">{{ b.url }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty-findings">
+        <h3>No External S3 Buckets Referenced</h3>
+        <p>No AWS S3 bucket URLs were found in the analyzed HTML or same-host scripts.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Tab 6: DNS & Email Security -->
+    <div id="tabDns" class="tab-content">
+      <h3>DNS Records & Anti-Spoofing Policy Audit</h3>
+      
+      <div class="audit-details-grid" style="margin-bottom: 20px;">
+        <div class="detail-box">
+          <label>DMARC Policy Status:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if result.dns_data and result.dns_data.dmarc_policy in ['reject', 'quarantine'] else 'critical' if not result.dns_data or not result.dns_data.dmarc_record else 'medium' }}">
+              {{ result.dns_data.dmarc_policy if result.dns_data else 'Missing' }}
+            </span>
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>SPF Record Status:</label>
+          <div class="val">
+            <span class="badge badge-{{ 'good' if result.dns_data and result.dns_data.spf_record else 'medium' }}">
+              {{ 'Configured' if result.dns_data and result.dns_data.spf_record else 'Missing' }}
+            </span>
+          </div>
+        </div>
+        <div class="detail-box">
+          <label>Mail Exchange (MX) Count:</label>
+          <div class="val">{{ result.dns_data.mx_records|length if result.dns_data else 0 }} Server(s)</div>
+        </div>
+      </div>
+
+      {% if result.dns_data and result.dns_data.dmarc_record %}
+      <div style="margin-bottom:16px;">
+        <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:700;">DMARC Policy Record (_dmarc):</label>
+        <pre class="evidence-box"><code>{{ result.dns_data.dmarc_record }}</code></pre>
+      </div>
+      {% endif %}
+
+      {% if result.dns_data and result.dns_data.spf_record %}
+      <div style="margin-bottom:16px;">
+        <label style="font-size:11px; text-transform:uppercase; color:var(--text-muted); font-weight:700;">SPF Record (v=spf1):</label>
+        <pre class="evidence-box"><code>{{ result.dns_data.spf_record }}</code></pre>
+      </div>
+      {% endif %}
+
+      {% if result.dns_data and result.dns_data.mx_records %}
+      <h4 style="margin-bottom:8px;">Mail Exchange (MX) Servers:</h4>
+      <ul style="margin-left: 20px; font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin-bottom: 16px;">
+        {% for mx in result.dns_data.mx_records %}
+          <li><code>{{ mx }}</code></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if result.dns_data and result.dns_data.a_records %}
+      <h4 style="margin-bottom:8px;">Resolved A Records:</h4>
+      <div class="san-tags">
+        {% for a in result.dns_data.a_records %}
+          <span class="san-tag">{{ a }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Tab 7: Open Ports & Services -->
+    <div id="tabPorts" class="tab-content">
+      <h3>Active Port & Service Probing Results</h3>
+      
+      {% if result.open_ports %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Port</th>
+            <th>Service Name</th>
+            <th>Category</th>
+            <th>Banner / Response</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in result.open_ports %}
+          <tr>
+            <td><span class="badge badge-good" style="font-family:'JetBrains Mono'; font-size:12px;">Port {{ p.port }}</span></td>
+            <td><b>{{ p.service }}</b></td>
+            <td><span class="badge badge-{{ 'critical' if p.type == 'database' else 'medium' if p.type == 'infra' else 'low' }}">{{ p.type }}</span></td>
+            <td><code>{{ p.banner }}</code></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty-findings">
+        <h3>No Monitored Ports Open</h3>
+        <p>Target does not have standard alternative ports (8080, 8443, 3000, 3306, etc.) accessible on this host.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Tab: Extended Recon (VHosts, Hidden Params, Emails, LBD, CMS, Templates, Multi-Cloud) -->
+    <div id="tabExtendedRecon" class="tab-content">
+      <div style="margin-bottom: 18px;">
+        <h3>Extended Reconnaissance Summary</h3>
+        <p class="muted-desc" style="font-size: 13px;">Consolidated output from Virtual Host discovery, Parameter Mining, Email Harvesting, Load Balancer detection, CMS recon, declarative HTTP templates, and multi-cloud storage references.</p>
+      </div>
+      <div class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 20px;">
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">VHosts Found</div><div style="font-size:24px;font-weight:800;">{{ result.vhost_data.discovered|length if result.vhost_data and result.vhost_data.discovered else 0 }}</div></div>
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">Hidden Params</div><div style="font-size:24px;font-weight:800;">{{ result.param_data.hidden_parameters_found|length if result.param_data and result.param_data.hidden_parameters_found else 0 }}</div></div>
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">Public Emails</div><div style="font-size:24px;font-weight:800;">{{ result.harvested_emails|length if result.harvested_emails else 0 }}</div></div>
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">Load Balancer</div><div style="font-size:18px;font-weight:800;">{{ 'Detected' if result.lbd_data and result.lbd_data.load_balancer_detected else 'No signal' }}</div></div>
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">CMS Detected</div><div style="font-size:18px;font-weight:800;">{{ result.cms_data.detected_cms|join(', ') if result.cms_data and result.cms_data.detected_cms else 'None' }}</div></div>
+        <div class="metric-card"><div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;">Templates Matched</div><div style="font-size:24px;font-weight:800;">{{ result.template_data.templates_matched|length if result.template_data and result.template_data.templates_matched else 0 }}</div></div>
+      </div>
+
+      {% if result.vhost_data and result.vhost_data.discovered %}
+      <h4 style="margin:14px 0 8px;">Virtual Host Differentials</h4>
+      <table class="data-table"><thead><tr><th>VHost</th><th>HTTP</th><th>Bytes</th><th>Diff</th></tr></thead><tbody>
+        {% for v in result.vhost_data.discovered %}<tr><td><code>{{ v.vhost }}</code></td><td>{{ v.status_code }}</td><td>{{ v.content_length }}</td><td>{{ v.diff_reason }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+
+      {% if result.param_data and result.param_data.hidden_parameters_found %}
+      <h4 style="margin:14px 0 8px;">Hidden Parameter Probes</h4>
+      <table class="data-table"><thead><tr><th>Parameter</th><th>HTTP</th><th>Reason</th></tr></thead><tbody>
+        {% for p in result.param_data.hidden_parameters_found %}<tr><td><code>{{ p.parameter }}</code></td><td>{{ p.status_code }}</td><td>{{ p.reason }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+
+      {% if result.template_data and result.template_data.templates_matched %}
+      <h4 style="margin:14px 0 8px;">Matched Declarative Templates</h4>
+      <table class="data-table"><thead><tr><th>ID</th><th>Title</th><th>Path</th><th>Severity</th></tr></thead><tbody>
+        {% for t in result.template_data.templates_matched %}<tr><td><code>{{ t.id }}</code></td><td>{{ t.title }}</td><td><code>/{{ t.path }}</code></td><td>{{ t.severity }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+
+      {% if result.harvested_emails %}
+      <h4 style="margin:14px 0 8px;">Public Email References</h4>
+      <div class="san-tags">{% for e in result.harvested_emails %}<span class="san-tag">{{ e }}</span>{% endfor %}</div>
+      {% endif %}
+
+      {% if result.bucket_data and result.bucket_data.cloud_storage_references %}
+      <h4 style="margin:14px 0 8px;">Multi-Cloud Storage References (Passive)</h4>
+      <table class="data-table"><thead><tr><th>Provider</th><th>Bucket / Account</th><th>URL</th></tr></thead><tbody>
+        {% for c in result.bucket_data.cloud_storage_references %}<tr><td>{{ c.provider }}</td><td><code>{{ c.bucket_name }}</code></td><td><code>{{ c.url }}</code></td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+
+      {% if result.lbd_data and result.lbd_data.indicators %}
+      <h4 style="margin:14px 0 8px;">Load Balancer Indicators</h4>
+      <ul style="margin-left:20px;font-size:13px;color:var(--text-secondary);">{% for ind in result.lbd_data.indicators %}<li>{{ ind }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+
+    {% if history_trend %}
+    <div id="tabHistory" class="tab-content">
+      <h3>Assessment Progression for {{ result.hostname }}</h3>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Score</th>
+            <th>Grade</th>
+            <th>Critical</th>
+            <th>High</th>
+            <th>Medium</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in history_trend %}
+          <tr>
+            <td>{{ h.scanned_at }}</td>
+            <td><b>{{ h.score }}/100</b></td>
+            <td><span class="grade-badge grade-{{ h.grade }}">{{ h.grade }}</span></td>
+            <td><span class="badge badge-critical">{{ h.critical_count }}</span></td>
+            <td><span class="badge badge-high">{{ h.high_count }}</span></td>
+            <td><span class="badge badge-medium">{{ h.medium_count }}</span></td>
+            <td>
+              <a href="{{ url_for('dashboard', scan_id=h.id) }}" class="btn-table">View Report</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+  </section>
+
+</main>
+
+<script>
+const nodeDetailsMap = {
+  target: {
+    title: "🎯 Primary Target: {{ result.hostname }}",
+    body: "Resolved IP: {{ result.resolved_ip }} | Final Score: {{ result.score }}/100 (Grade {{ result.grade }}) | Scanned: {{ result.scanned_at }}"
+  },
+  waf: {
+    title: "🛡️ Perimeter & Edge Protection Layer",
+    body: "{% if result.waf_info and result.waf_info.is_behind_waf %}Fronted by {{ result.waf_info.primary_waf }} ({{ result.waf_info.waf_type }}). Origin IP is proxied behind cloud CDN/WAF defenses.{% else %}No active WAF or CDN detected. Server connects directly to origin IP ({{ result.resolved_ip }}).{% endif %}"
+  },
+  ports: {
+    title: "🔌 Open Network Services",
+    body: "{% if result.open_ports %}{{ result.open_ports|length }} monitored service(s) active on this host: {% for p in result.open_ports %}[Port {{ p.port }}: {{ p.service }}] {% endfor %}{% else %}No monitored management or database ports exposed directly on this IP.{% endif %}"
+  },
+  dns: {
+    title: "📧 DNS & Domain Authenticity",
+    body: "{% if result.dns_data %}SPF: {{ 'Configured' if result.dns_data.spf_record else 'Missing' }} | DMARC Policy: {{ result.dns_data.dmarc_policy or 'None' }} | MX Records: {{ result.dns_data.mx_records|length }} mail server(s){% else %}Standard DNS records.{% endif %}"
+  },
+  api: {
+    title: "⚡ Application Endpoints & Attack Surface",
+    body: "Discovered {{ result.crawler_data.internal_links_count if result.crawler_data else 0 }} internal links, {{ result.crawler_data.forms_count if result.crawler_data else 0 }} HTML forms, and {{ result.crawler_data.discovered_parameters|length if result.crawler_data else 0 }} query parameters. GraphQL: {{ 'Vulnerable (Introspection Enabled)' if result.api_data and result.api_data.graphql_exposed else 'Disabled/Protected' }}."
+  },
+  risk: {
+    title: "⚠️ Threat Profile & Vulnerability Breakdown",
+    body: "Reported {{ result.counts.Critical }} Critical, {{ result.counts.High }} High, {{ result.counts.Medium }} Medium, and {{ result.counts.Low }} Low findings."
+  }
+};
+
+function showNodeDetails(type) {
+  const item = nodeDetailsMap[type];
+  if (!item) return;
+  document.getElementById('inspectorTitle').textContent = item.title;
+  document.getElementById('inspectorBody').textContent = item.body;
+}
+
+function resetInspector() {
+  document.getElementById('inspectorTitle').innerHTML = "🔍 Click any node to inspect attack surface properties";
+  document.getElementById('inspectorBody').innerHTML = "The topology map illustrates entry points and defensive boundaries discovered on {{ result.hostname }}.";
+}
+
+function copyTargetUrl(button) {
+  navigator.clipboard.writeText({{ result.url|tojson }}).then(() => {
+    const original = button.textContent;
+    button.textContent = 'Copied';
+    window.setTimeout(() => { button.textContent = original; }, 1500);
+  }).catch(() => { button.textContent = 'Copy unavailable'; });
+}
+</script>
+{% endblock %}
+

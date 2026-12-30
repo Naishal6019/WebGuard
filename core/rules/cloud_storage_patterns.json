@@ -1,0 +1,9 @@
+[
+  {"provider": "AWS S3", "pattern": "https?://([a-z0-9\\.\\-_]{3,63})\\.s3(?:\\.[a-z0-9\\-]+)?\\.amazonaws\\.com", "url_template": "https://{name}.s3.amazonaws.com", "ignore_case": true},
+  {"provider": "AWS S3", "pattern": "https?://s3(?:\\.[a-z0-9\\-]+)?\\.amazonaws\\.com/([a-z0-9\\.\\-_]{3,63})", "url_template": "https://{name}.s3.amazonaws.com", "ignore_case": true},
+  {"provider": "Azure Blob", "pattern": "https?://([a-z0-9]{3,24})\\.blob\\.core\\.windows\\.net", "url_template": "https://{name}.blob.core.windows.net", "ignore_case": true},
+  {"provider": "Google Cloud Storage", "pattern": "https?://storage\\.googleapis\\.com/([a-z0-9.\\-_]{3,63})", "url_template": "https://storage.googleapis.com/{name}", "ignore_case": true},
+  {"provider": "DigitalOcean Spaces", "pattern": "https?://([a-z0-9.\\-_]{3,63})\\.[a-z0-9\\-]+\\.digitaloceanspaces\\.com", "url_template": "https://{name}.digitaloceanspaces.com", "ignore_case": true},
+  {"provider": "Cloudflare R2", "pattern": "https?://([a-z0-9.\\-_]{3,63})\\.r2\\.cloudflarestorage\\.com", "url_template": "https://{name}.r2.cloudflarestorage.com", "ignore_case": true},
+  {"provider": "Firebase Realtime DB", "pattern": "https?://([a-z0-9\\-]{3,63})\\.firebaseio\\.com", "url_template": "https://{name}.firebaseio.com", "ignore_case": true}
+]

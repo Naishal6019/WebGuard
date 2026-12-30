@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WebGuard — Recon Command OS{% endblock %}</title>
+  <meta name="description" content="Map public website routes and assets, review evidence-based security findings, and track changes with standalone WebGuard.">
+  <meta name="theme-color" content="#04060a">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="wg-os cyber-theme">
+  <!-- Ambient spatial background (pure CSS, zero external requests) -->
+  <div class="wg-backdrop" aria-hidden="true">
+    <div class="wg-aurora wg-aurora-1"></div>
+    <div class="wg-aurora wg-aurora-2"></div>
+    <div class="wg-aurora wg-aurora-3"></div>
+    <div class="wg-grid"></div>
+    <div class="wg-noise"></div>
+  </div>
+
+  <!-- Floating Command Dock -->
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="{{ url_for('index') }}" class="brand-logo">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-ring"></span>
+          <span class="brand-core">WG</span>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">WebGuard</span>
+          <span class="brand-edition">RECON // OS</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="{{ url_for('index') }}" class="nav-link" {% if request.endpoint == 'index' %}aria-current="page"{% endif %}><span>01</span> Scan</a>
+        <a href="{{ url_for('directory_discovery') }}" class="nav-link" {% if request.endpoint == 'directory_discovery' %}aria-current="page"{% endif %}><span>02</span> Paths</a>
+        <a href="{{ url_for('subdomains') }}" class="nav-link" {% if request.endpoint == 'subdomains' %}aria-current="page"{% endif %}><span>03</span> Domains</a>
+        <a href="{{ url_for('recon_tools') }}" class="nav-link" {% if request.endpoint == 'recon_tools' %}aria-current="page"{% endif %}><span>04</span> Tools</a>
+        <a href="{{ url_for('history') }}" class="nav-link" {% if request.endpoint in ('history', 'assets', 'compare_reports') %}aria-current="page"{% endif %}><span>05</span> Archive</a>
+        <a href="{{ url_for('toolbox') }}" class="nav-link" {% if request.endpoint == 'toolbox' %}aria-current="page"{% endif %}><span>06</span> Guide</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="cmd-trigger" id="cmdPaletteTrigger" aria-label="Open command palette">
+          <span class="cmd-trigger-icon" aria-hidden="true">⌕</span>
+          <span class="cmd-trigger-label">Command</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <a href="{{ url_for('download_documentation_pdf') }}" class="nav-link nav-doc" title="Download Operator Guide PDF">PDF <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Viewport -->
+  <div class="main-wrapper">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="alerts-container">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}" role="status">
+              <span class="alert-dot" aria-hidden="true"></span>
+              <span class="alert-text">{{ message }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </div>
+
+  <!-- Telemetry Status Rail -->
+  <footer class="cyber-footer">
+    <div class="footer-inner">
+      <div class="footer-status">
+        <span class="status-led" id="healthLed" aria-hidden="true"></span>
+        <span id="healthText">LOCAL ENGINE · CHECKING</span>
+      </div>
+      <p class="footer-mid"><b>WebGuard</b> · Evidence first. Scope always.</p>
+      <p class="muted-legal"><kbd>Ctrl K</kbd> Quick Jump · Authorized targets only</p>
+    </div>
+  </footer>
+
+  <!-- Global Command Palette (Ctrl+K) -->
+  <div class="cmd-overlay" id="cmdOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="cmdTitle">
+    <div class="cmd-modal">
+      <div class="cmd-search-row">
+        <span class="cmd-search-glyph" aria-hidden="true">⌘</span>
+        <input type="text" id="cmdInput" placeholder="Jump to scanner, tool, archive, or export..." autocomplete="off" aria-labelledby="cmdTitle">
+        <button type="button" class="cmd-close" id="cmdClose" aria-label="Close command palette">ESC</button>
+      </div>
+      <span id="cmdTitle" class="visually-hidden">WebGuard Command Palette</span>
+      <ul class="cmd-list" id="cmdList" role="listbox"></ul>
+      <div class="cmd-foot">
+        <span><kbd>↑↓</kbd> Navigate</span>
+        <span><kbd>↵</kbd> Open</span>
+        <span><kbd>ESC</kbd> Dismiss</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="wg-toast-stack" id="wgToastStack" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/live_scan.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/ui_fx.js') }}"></script>
+</body>
+</html>

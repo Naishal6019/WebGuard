@@ -1,0 +1,5 @@
+[
+  "dev", "staging", "stage", "test", "qa", "uat", "admin", "internal",
+  "intranet", "api", "portal", "beta", "demo", "docs", "status", "mail",
+  "vpn", "dashboard", "panel", "grafana", "jenkins", "git", "old", "backup"
+]

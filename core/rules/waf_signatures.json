@@ -1,0 +1,13 @@
+[
+  {"name": "Cloudflare", "type": "Cloud WAF / CDN", "headers_any": ["cf-ray", "cf-cache-status", "cf-mitigated"], "server_contains": ["cloudflare"], "cookies_contains": ["__cfduid"]},
+  {"name": "AWS CloudFront / AWS WAF", "type": "Cloud WAF / CDN", "headers_any": ["x-amz-cf-id", "x-amzn-waf-action", "x-amz-cf-pop"], "via_contains": ["cloudfront"], "cookies_contains": ["awswaf"]},
+  {"name": "Akamai Edge", "type": "Enterprise CDN / WAF", "headers_any": ["x-akamai-transformed", "akamai-origin-hop", "x-akamai-request-id"], "server_contains": ["akamai"]},
+  {"name": "Imperva / Incapsula", "type": "Cloud WAF", "headers_any": ["x-iinfo"], "header_contains": {"x-cdn": "incapsula"}, "cookies_contains": ["incap_ses", "visid_incap"]},
+  {"name": "Fastly", "type": "CDN / Edge Cloud", "headers_any": ["x-fastly-request-id"], "via_contains": ["fastly"], "server_contains": ["fastly"]},
+  {"name": "F5 BIG-IP ASM / APM", "type": "Enterprise WAF / ADC", "headers_any": ["x-wa-info"], "cookies_contains": ["bigipserver"]},
+  {"name": "Sucuri CloudProxy", "type": "Cloud WAF", "headers_any": ["x-sucuri-id", "x-sucuri-cache"], "server_contains": ["sucuri"]},
+  {"name": "Azure Front Door / App Gateway", "type": "Cloud CDN / WAF", "headers_any": ["x-azure-ref", "x-fd-features"], "via_contains": ["azure edge"], "server_contains": ["azure"]},
+  {"name": "Google Cloud Armor / CDN", "type": "Cloud Armor / CDN", "headers_any": ["x-goog-generation", "x-guploader-uploadid"]},
+  {"name": "Vercel Edge Network", "type": "Edge Cloud / CDN", "headers_any": ["x-vercel-id", "x-vercel-cache"], "server_contains": ["vercel"]},
+  {"name": "Netlify Edge", "type": "Edge Cloud / CDN", "headers_any": ["x-nf-request-id"], "server_contains": ["netlify"]}
+]

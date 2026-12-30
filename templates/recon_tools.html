@@ -1,0 +1,380 @@
+{% extends "base.html" %}
+{% block title %}Standalone Recon Tools · WebGuard{% endblock %}
+{% block content %}
+<main class="page-container toolbox-page">
+  <section class="hero-banner" aria-labelledby="tools-title">
+    <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> STANDALONE RECON &amp; ENUMERATION SUITE</p>
+    <h1 class="hero-title" id="tools-title">Recon <span class="gradient-text">Tools Console</span></h1>
+    <p class="hero-subtitle">Run individual DNS, Port, TLS, Virtual Host, and Parameter Mining checks directly, and upload reusable custom wordlists for scanning, directory discovery, and subdomain enumeration.</p>
+  </section>
+
+  <section class="review-panel adapter-console" aria-labelledby="adapter-title" style="margin-bottom:24px;">
+    <div class="panel-header"><div><p class="section-kicker">LOCAL CLI ADAPTERS · ALLOWLISTED OPTIONS</p><h2 id="adapter-title">External recon engines</h2><p class="muted-desc">Run optional tools installed on this computer. WebGuard builds the command from validated controls, applies per-tool limits, and streams output here.</p></div><span class="badge badge-info">{{ external_tools|selectattr('installed')|list|length }} / {{ external_tools|length }} detected</span></div>
+    <form id="externalAdapterForm" class="scan-form" style="margin-top:14px;">
+      <div class="directory-controls-grid">
+        <label class="field-label" for="adapterToolSelect">Tool
+          <select id="adapterToolSelect" name="tool_id">
+            {% for tool in external_tools %}<option value="{{ tool.id }}" data-installed="{{ 'true' if tool.installed else 'false' }}">{{ tool.label }} · {{ 'ready' if tool.installed else 'not installed' }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field-label" for="adapterTarget">Target
+          <input id="adapterTarget" class="url-input" name="target" required autocomplete="off" placeholder="https://example.com or example.com">
+        </label>
+      </div>
+      <div id="adapterWordlistControls" class="directory-controls-grid" hidden>
+        <label class="field-label" for="adapterProfile">Discovery depth
+          <select id="adapterProfile" name="profile"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="deep">Deep</option></select>
+        </label>
+        <label class="field-label" for="adapterWordlist">Wordlist
+          <select id="adapterWordlist" name="wordlist_id"><option value="auto">WebGuard balanced built-in mix</option></select>
+        </label>
+      </div>
+      <label class="field-label" id="adapterCustomListLabel" for="adapterCustomList" hidden>Extra entries for this run <span>one per line</span></label>
+      <textarea id="adapterCustomList" name="custom_wordlist" rows="4" maxlength="250000" placeholder="Optional custom path or DNS prefixes" hidden></textarea>
+      <div id="adapterOptions" class="directory-controls-grid" style="margin-top:12px;"></div>
+      <input type="hidden" name="options_json" id="adapterOptionsJson" value="{}">
+      <label class="checkbox-container"><input type="checkbox" name="allow_local" value="1"><span>Allow private or local targets for an authorized lab</span></label>
+      <div class="form-options" style="margin-top:12px;"><button class="btn-scan" type="submit" id="adapterRunButton">Run selected tool</button><span id="adapterAvailability" class="field-help" aria-live="polite"></span></div>
+    </form>
+    <section class="live-scan-panel" id="adapterLivePanel" hidden aria-live="polite" style="margin-top:18px;">
+      <div class="live-scan-heading"><div><p class="section-kicker">LIVE TOOL OUTPUT</p><h3 id="adapterLiveTitle">Preparing run</h3></div><span class="live-pulse" aria-hidden="true"></span></div>
+      <p id="adapterLiveStatus" class="muted-desc">Waiting for the local process…</p>
+      <pre id="adapterLiveOutput" class="tool-output" style="max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:14px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+      <p id="adapterLiveError" class="live-error" hidden></p>
+    </section>
+    <details style="margin-top:18px;"><summary class="field-label" style="cursor:pointer;">Adapter availability and platform notes</summary>
+      <div class="table-responsive" style="margin-top:10px;"><table class="data-table"><thead><tr><th>Tool</th><th>Category</th><th>Binary</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+        {% for tool in external_tools %}<tr><td>{{ tool.label }}</td><td>{{ tool.category }}</td><td><code>{{ tool.binary }}</code></td><td><span class="badge badge-{{ 'good' if tool.installed else 'medium' }}">{{ 'Detected' if tool.installed else 'Unavailable' }}</span></td><td>{{ tool.platform }}{% if tool.availability_note %}<br><small>{{ tool.availability_note }}</small>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+    </details>
+  </section>
+
+  <div class="review-panel" style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+    <label class="checkbox-container" style="margin:0;"><input type="checkbox" id="nativeAllowLocal"><span>Allow private / local targets (<code>127.0.0.1</code>, RFC 1918) for native tool cards below</span></label>
+    <span class="muted-desc" style="font-size:12px;">Applies to Ports, TLS, VHosts, Params, LBD, CMS &amp; Templates</span>
+  </div>
+
+  <section class="features-grid toolbox-grid" aria-label="Standalone recon tools">
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">DNS / EMAIL / ZONE</span>
+      <h2>DNS &amp; AXFR Inspector</h2>
+      <p>Queries A, AAAA, MX, NS, SOA, CAA, CNAME, SPF (+lookup count), DMARC, DKIM selectors, DNSSEC, MTA-STS, TLS-RPT, BIMI, SRV, PTR, and AXFR.</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolDnsInput" type="text" placeholder="example.com">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/dns', {domain: val('toolDnsInput')}, 'dnsOut')">Run</button>
+      </div>
+      <pre id="dnsOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">NETWORK / SERVICES</span>
+      <h2>Port &amp; Service Scanner</h2>
+      <p>Probes common web, database, mail, and infrastructure ports with gentle banner grabs.</p>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+        <input class="url-input" id="toolPortInput" type="text" placeholder="https://example.com" style="flex:1;min-width:180px;">
+        <select id="toolPortProfile">
+          <option value="quick">Quick (33 ports)</option>
+          <option value="standard" selected>Standard (78 ports)</option>
+          <option value="top1024">Top 1,024 (1-1024)</option>
+          <option value="full">All TCP Ports (1-65535)</option>
+        </select>
+        <input class="url-input" id="toolPortRange" type="text" placeholder="Optional custom: 80,443,8000-8100" style="flex:1;min-width:200px;">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/ports', {target: val('toolPortInput'), profile: val('toolPortProfile'), port_range: val('toolPortRange'), allow_local: allowLocalNative()}, 'portOut')">Scan</button>
+      </div>
+      <pre id="portOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">CRYPTOGRAPHY / TLS</span>
+      <h2>SSL/TLS Inspector</h2>
+      <p>Inspects negotiated protocol, cipher, ALPN, certificate SANs, expiry, and actively tests legacy TLS 1.0/1.1 acceptance.</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolTlsInput" type="text" placeholder="https://example.com">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/tls', {target: val('toolTlsInput'), allow_local: allowLocalNative()}, 'tlsOut')">Inspect</button>
+      </div>
+      <pre id="tlsOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">VIRTUAL HOSTS</span>
+      <h2>VHost Finder</h2>
+      <p>Tests candidate <code>Host:</code> headers against a random baseline to uncover hidden virtual hosts.</p>
+      <input class="url-input" id="toolVhostTarget" type="text" placeholder="https://example.com" style="width:100%;margin-top:10px;">
+      <textarea id="toolVhostPrefixes" rows="3" placeholder="Optional custom prefixes (one per line): dev, staging, internal" style="width:100%;margin-top:8px;"></textarea>
+      <button class="btn-scan" type="button" style="margin-top:8px;" onclick="runTool('/api/tools/vhosts', {target: val('toolVhostTarget'), prefixes: val('toolVhostPrefixes'), allow_local: allowLocalNative()}, 'vhostOut')">Discover VHosts</button>
+      <pre id="vhostOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">PARAMETERS</span>
+      <h2>Hidden Parameter Miner</h2>
+      <p>Runs bounded differential GET probing against a nonexistent parameter baseline.</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolParamTarget" type="text" placeholder="https://example.com/">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/params', {target: val('toolParamTarget'), allow_local: allowLocalNative()}, 'paramOut')">Mine</button>
+      </div>
+      <pre id="paramOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">TYPOSQUAT / BRAND</span>
+      <h2>Lookalike Domain Generator</h2>
+      <p>Generates typosquat and alternate-TLD variants (<code>urlcrazy</code>-style) with optional public DNS resolution.</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolLookalikeDomain" type="text" placeholder="example.com">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/lookalike', {domain: val('toolLookalikeDomain'), resolve: document.getElementById('toolLookalikeResolve').checked}, 'lookalikeOut')">Generate</button>
+      </div>
+      <label class="checkbox-container" style="margin-top:6px;"><input type="checkbox" id="toolLookalikeResolve"><span>Resolve DNS for variants (public IPs only)</span></label>
+      <pre id="lookalikeOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">NETWORK / SUBNET</span>
+      <h2>IP / CIDR Calculator</h2>
+      <p>Computes network, broadcast, netmask, wildcard mask, usable host count, and sample addresses (<code>netmask</code>-style).</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolCidrInput" type="text" placeholder="192.0.2.0/24">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/cidr', {cidr: val('toolCidrInput')}, 'cidrOut')">Calculate</button>
+      </div>
+      <pre id="cidrOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">EDGE / LOAD BALANCING</span>
+      <h2>Load Balancer Detector</h2>
+      <p>Detects DNS round-robin and HTTP sticky-session / proxy indicators (<code>lbd</code>-style).</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolLbdTarget" type="text" placeholder="https://example.com">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/lbd', {target: val('toolLbdTarget'), allow_local: allowLocalNative()}, 'lbdOut')">Detect</button>
+      </div>
+      <pre id="lbdOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">CMS / TEMPLATES</span>
+      <h2>CMS &amp; Template Checks</h2>
+      <p>Read-only WordPress/Joomla/Drupal recon plus declarative JSON HTTP exposure checks and WebDAV header inspection.</p>
+      <div class="input-group" style="margin-top:10px;">
+        <input class="url-input" id="toolCmsTarget" type="text" placeholder="https://example.com">
+        <button class="btn-scan" type="button" onclick="runTool('/api/tools/cms', {target: val('toolCmsTarget'), allow_local: allowLocalNative()}, 'cmsOut')">CMS</button>
+        <button class="btn-action" type="button" onclick="runTool('/api/tools/templates', {target: val('toolCmsTarget'), allow_local: allowLocalNative()}, 'cmsOut')">Templates</button>
+      </div>
+      <pre id="cmsOut" class="tool-output" hidden style="margin-top:12px;max-height:260px;overflow:auto;font-size:12px;padding:12px;border-radius:8px;background:var(--bg-primary);border:1px solid var(--border-color);"></pre>
+    </article>
+
+    <article class="feature-card toolbox-card">
+      <span class="feature-index">CUSTOM WORDLISTS</span>
+      <h2>Upload &amp; Manage Wordlists</h2>
+      <p>Upload your own <code>.txt</code> files. They appear automatically in the Website Scan, Directory Discovery, and Subdomain dropdowns.</p>
+      <form id="customWordlistUploadForm" style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <select id="uploadKind">
+          <option value="discovery">Web / API / Directory paths (.txt)</option>
+          <option value="subdomains">DNS / Subdomain prefixes (.txt)</option>
+        </select>
+        <input id="uploadFile" type="file" accept=".txt" required>
+        <button class="btn-action" type="submit">Upload wordlist ↑</button>
+        <span id="uploadStatus" class="inline-status" aria-live="polite"></span>
+      </form>
+      <div id="customWordlistList" style="margin-top:12px;font-size:13px;"></div>
+    </article>
+  </section>
+
+  <section class="review-panel toolbox-note" style="margin-top:24px;">
+    <h2>Saved Recon Runs</h2>
+    {% if recon_runs %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead><tr><th>Type</th><th>Target</th><th>Found</th><th>Created</th><th>Export</th></tr></thead>
+        <tbody>
+          {% for run in recon_runs %}
+          <tr>
+            <td>{{ run.kind }}</td>
+            <td><code>{{ run.target }}</code></td>
+            <td>{{ run.summary_count }}</td>
+            <td>{{ run.created_at }}</td>
+            <td><a class="btn-table" href="{{ url_for('api_get_recon_run', run_id=run.id) }}" target="_blank">JSON</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted-desc">No saved recon tool runs yet.</p>
+    {% endif %}
+  </section>
+</main>
+<script>
+const externalAdapterCatalog = {{ external_tools|tojson }};
+const customWordlistCatalog = {{ wordlists|tojson }};
+const adapterToolSelect = document.getElementById('adapterToolSelect');
+const adapterOptionsNode = document.getElementById('adapterOptions');
+const adapterWordlistControls = document.getElementById('adapterWordlistControls');
+const adapterWordlistSelect = document.getElementById('adapterWordlist');
+const adapterCustomList = document.getElementById('adapterCustomList');
+const adapterCustomListLabel = document.getElementById('adapterCustomListLabel');
+
+function selectedAdapter() { return externalAdapterCatalog.find(tool => tool.id === adapterToolSelect.value); }
+function renderAdapterControls() {
+  const tool = selectedAdapter();
+  adapterOptionsNode.replaceChildren();
+  const availability = document.getElementById('adapterAvailability');
+  availability.textContent = `${tool.binary}: ${tool.installed ? 'detected on this computer' : (tool.availability_note || 'not installed or not on PATH')} · ${tool.platform}${tool.fallback ? ` · WebGuard native module: ${tool.fallback}` : ''}`;
+  document.getElementById('adapterLiveTitle').textContent = tool.label;
+  const needsList = Boolean(tool.wordlist_kind);
+  adapterWordlistControls.hidden = !needsList;
+  adapterCustomList.hidden = !needsList;
+  adapterCustomListLabel.hidden = !needsList;
+  if (needsList) {
+    adapterWordlistSelect.replaceChildren();
+    const auto = document.createElement('option'); auto.value = 'auto'; auto.textContent = 'WebGuard balanced built-in mix'; adapterWordlistSelect.append(auto);
+    customWordlistCatalog.filter(item => item.kind === tool.wordlist_kind).forEach(item => {
+      const option = document.createElement('option'); option.value = item.id; option.textContent = `${item.label}${item.installed ? '' : ' · sync first'}`; option.disabled = !item.installed; adapterWordlistSelect.append(option);
+    });
+  }
+  (tool.options || []).forEach(definition => {
+    const label = document.createElement('label'); label.className = 'field-label';
+    label.append(document.createTextNode(`${definition.name.replaceAll('_', ' ')} (${definition.flag})`));
+    let input;
+    if (definition.type === 'bool') {
+      input = document.createElement('input'); input.type = 'checkbox'; input.checked = Boolean(definition.default);
+      const wrap = document.createElement('span'); wrap.style.display = 'flex'; wrap.style.alignItems = 'center'; wrap.style.gap = '8px'; wrap.append(input, document.createTextNode('Enable')); label.append(wrap);
+    } else if (definition.type === 'enum') {
+      input = document.createElement('select');
+      (definition.choices || []).forEach(choice => { const option = document.createElement('option'); option.value = choice; option.textContent = choice; input.append(option); });
+      input.value = definition.default; label.append(input);
+    } else if (definition.type === 'int' || definition.type === 'duration_ms') {
+      input = document.createElement('input'); input.type = 'number'; input.min = definition.min; input.max = definition.max; input.value = definition.default; label.append(input);
+    } else { return; }
+    input.dataset.adapterOption = definition.name; adapterOptionsNode.append(label);
+  });
+}
+adapterToolSelect.addEventListener('change', renderAdapterControls);
+renderAdapterControls();
+
+function val(id) { return (document.getElementById(id).value || '').trim(); }
+
+document.getElementById('externalAdapterForm').addEventListener('submit', function(event) {
+  event.preventDefault();
+  const tool = selectedAdapter();
+  const options = {};
+  adapterOptionsNode.querySelectorAll('[data-adapter-option]').forEach(input => {
+    options[input.dataset.adapterOption] = input.type === 'checkbox' ? input.checked : (input.type === 'number' ? Number(input.value) : input.value);
+  });
+  document.getElementById('adapterOptionsJson').value = JSON.stringify(options);
+  const panel = document.getElementById('adapterLivePanel');
+  const output = document.getElementById('adapterLiveOutput');
+  const status = document.getElementById('adapterLiveStatus');
+  const error = document.getElementById('adapterLiveError');
+  panel.hidden = false; output.textContent = ''; error.hidden = true; status.textContent = 'Starting bounded local process…';
+  panel.scrollIntoView({behavior:'smooth', block:'start'});
+  window.WebGuardLive.runForm(this, `/api/adapters/${encodeURIComponent(tool.id)}/run`, {
+    onUpdate(data) {
+      if (data.kind === 'adapter_output') {
+        output.textContent += data.text || '';
+        if (output.textContent.length > 750000) output.textContent = output.textContent.slice(-750000);
+        output.scrollTop = output.scrollHeight;
+      } else if (data.kind === 'adapter_progress') status.textContent = data.message || 'Processing output…';
+    },
+    onComplete(result) {
+      if (result.status === 'unavailable') {
+        status.textContent = `Not run · ${result.message}${result.fallback ? ` Native option: ${result.fallback}` : ''}`;
+      } else if (result.status === 'timeout') {
+        status.textContent = `Stopped after ${result.timeout_seconds}s timeout.`;
+      } else {
+        status.textContent = `${result.engine === 'native_fallback' ? 'WebGuard native fallback complete' : (result.status === 'complete' ? 'Complete' : `Tool exited with code ${result.exit_code}`)} · ${result.wordlist_entries_supplied || 0} wordlist entries supplied to the engine · ${result.bytes_received || 0} output bytes${result.output_truncated ? ' · display capped' : ''}`;
+      }
+      if (result.stderr) output.textContent += `\n\n[stderr]\n${result.stderr}`;
+      if (result.parsed !== undefined) output.textContent += `\n\n[parsed result]\n${JSON.stringify(result.parsed, null, 2)}`;
+      if (result.argv) output.textContent += `\n\n[WebGuard arguments]\n${JSON.stringify(result.argv)}`;
+    },
+    onError(runError) { error.hidden = false; error.textContent = runError.message; status.textContent = 'Tool run stopped'; }
+  });
+});
+
+function allowLocalNative() {
+  return Boolean(document.getElementById('nativeAllowLocal')?.checked);
+}
+
+async function runTool(endpoint, payload, outId) {
+  const out = document.getElementById(outId);
+  out.hidden = false;
+  out.style.borderColor = 'var(--border-color)';
+  out.textContent = 'Running...';
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) out.style.borderColor = 'var(--color-critical)';
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch (err) {
+    out.style.borderColor = 'var(--color-critical)';
+    out.textContent = 'Request failed: ' + err.message;
+  }
+}
+
+async function refreshCustomWordlists() {
+  const container = document.getElementById('customWordlistList');
+  try {
+    const res = await fetch('/api/wordlists/custom');
+    const data = await res.json();
+    const list = data.wordlists || [];
+    // Keep external adapter dropdown in sync without requiring page reload
+    for (let i = customWordlistCatalog.length - 1; i >= 0; i--) {
+      if (customWordlistCatalog[i].custom) customWordlistCatalog.splice(i, 1);
+    }
+    list.forEach(item => customWordlistCatalog.push(item));
+    renderAdapterControls();
+    if (!list.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted-desc';
+      empty.textContent = 'No custom wordlists uploaded yet.';
+      container.replaceChildren(empty);
+      return;
+    }
+    const rows = list.map(item => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border-color);gap:8px;';
+      const label = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = item.filename;
+      const meta = document.createElement('small');
+      meta.textContent = ` (${item.kind} · ${item.entries} entries)`;
+      label.append(strong, meta);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-table';
+      btn.textContent = 'Delete';
+      btn.addEventListener('click', () => deleteCustomList(item.kind, item.filename));
+      row.append(label, btn);
+      return row;
+    });
+    container.replaceChildren(...rows);
+  } catch (_) {}
+}
+
+async function deleteCustomList(kind, filename) {
+  await fetch(`/api/wordlists/custom/${kind}/${encodeURIComponent(filename)}`, {method: 'DELETE'});
+  refreshCustomWordlists();
+}
+
+document.getElementById('customWordlistUploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = document.getElementById('uploadStatus');
+  const fileInput = document.getElementById('uploadFile');
+  if (!fileInput.files.length) return;
+  const form = new FormData();
+  form.append('kind', val('uploadKind'));
+  form.append('file', fileInput.files[0]);
+  status.textContent = 'Uploading...';
+  const res = await fetch('/api/wordlists/upload', {method: 'POST', body: form});
+  const data = await res.json();
+  status.textContent = res.ok ? `Uploaded ${data.filename} (${data.entries} lines).` : (data.error || 'Upload failed.');
+  if (res.ok) { fileInput.value = ''; refreshCustomWordlists(); }
+});
+
+refreshCustomWordlists();
+</script>
+{% endblock %}

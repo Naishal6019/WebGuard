@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Directory discovery · WebGuard{% endblock %}
+{% block content %}
+<main class="page-container directory-page">
+  <section class="hero-banner" aria-labelledby="directory-title">
+    <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> ENUMERATION / WEB CONTENT</p>
+    <h1 class="hero-title" id="directory-title">Find the paths<br>behind the <span class="gradient-text">front door.</span></h1>
+    <p class="hero-subtitle">Run a focused, rate-limited path discovery pass. Review response codes and locations as an inventory; a responding path alone is not a vulnerability.</p>
+  </section>
+
+  <section class="scan-card directory-launch-card" aria-labelledby="directory-form-title">
+    <div class="scan-card-heading">
+      <div><p class="section-kicker">DIRECTORY / FILE / API ROUTES</p><h2 id="directory-form-title">Configure a discovery pass</h2></div>
+      <span class="scope-note">Same-host requests · redirects not followed</span>
+    </div>
+    <form method="post" action="{{ url_for('directory_discovery') }}" id="directoryForm">
+      <label class="field-label" for="directoryTarget">Target website</label>
+      <div class="input-group">
+        <span class="input-prefix" aria-hidden="true">https://</span>
+        <input class="url-input" id="directoryTarget" name="url" type="text" placeholder="example.com or https://example.com/app/" value="{{ target }}" required autocomplete="url">
+        <button class="btn-scan" type="submit" id="directoryStart">Discover paths <span aria-hidden="true">↗</span></button>
+      </div>
+      <p class="field-help">Enter a base URL. WebGuard follows no cross-host redirects, applies response-size limits, and stops requests if the target returns HTTP 429.</p>
+
+      <div class="directory-controls-grid">
+        <label class="field-label">Discovery depth
+          <select name="profile">
+            <option value="quick"{% if profile == 'quick' %} selected{% endif %}>Quick · 30 paths</option>
+            <option value="standard"{% if profile == 'standard' %} selected{% endif %}>Standard · 100 paths</option>
+            <option value="deep"{% if profile == 'deep' %} selected{% endif %}>Deep · up to 500 paths</option>
+          </select>
+        </label>
+        <label class="field-label">Path wordlist
+          <select id="directoryWordlist" name="wordlist_id">
+            <option value="auto">Balanced built-in mix</option>
+            {% for item in wordlists if item.kind == 'discovery' %}
+            <option value="{{ item.id }}"{% if wordlist_id == item.id %} selected{% endif %}{% if not item.installed %} data-not-installed="true"{% endif %}>{{ item.label }}{% if not item.installed %} · sync first{% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field-label">Request ceiling
+          <input name="request_limit" type="number" min="1" max="5000" value="300">
+        </label>
+        <label class="field-label">Delay between requests
+          <input name="min_interval" type="number" min="0" max="10" step="0.05" value="0.1">
+        </label>
+      </div>
+
+      <div class="directory-wordlist-actions">
+        <button type="button" class="btn-action" onclick="syncSelectedDirectoryList(this)">Download selected SecLists file <span aria-hidden="true">↓</span></button>
+        <span id="directoryWordlistStatus" class="inline-status" aria-live="polite">Built-in paths work offline. Selected SecLists lists are cached locally.</span>
+      </div>
+
+      <label class="field-label" for="customDirectoryEntries">Add your own paths <span>optional · one relative path per line</span></label>
+      <textarea id="customDirectoryEntries" name="custom_wordlist" rows="7" maxlength="250000" placeholder="admin/&#10;api/v2/status&#10;.well-known/security.txt&#10;assets/manifest.json">{{ custom_wordlist }}</textarea>
+      <p class="field-help">Pasted entries apply to this pass and take priority within the selected profile cap. For reusable lists, upload a text file in Archive → Wordlist Library.</p>
+
+      <details class="review-panel directory-advanced">
+        <summary>Scope and connection settings</summary>
+        <div class="directory-controls-grid advanced-grid">
+          <label class="field-label">Additional exact hostnames
+            <input name="allowed_hosts" type="text" placeholder="www.example.com">
+          </label>
+          <label class="field-label">Timeout per request
+            <input name="timeout" type="number" min="0.5" max="30" step="0.5" value="6">
+          </label>
+        </div>
+        <p class="field-help">Only list hostnames you are authorized to include. Wildcards are not accepted.</p>
+        <label class="checkbox-container"><input name="allow_local" type="checkbox" value="1"><span>Allow private or local targets for an authorized lab</span></label>
+      </details>
+      <p class="scope-warning">Only discover paths on systems you own or have permission to assess.</p>
+    </form>
+  </section>
+
+  <section class="live-scan-panel directory-live-panel" id="directoryLivePanel" hidden aria-live="polite" aria-labelledby="directoryLiveTitle">
+    <div class="live-scan-heading"><div><p class="section-kicker">LIVE PATH FEED</p><h2 id="directoryLiveTitle">Checking candidate paths</h2></div><div style="display:flex;align-items:center;gap:10px;"><button type="button" class="btn-table" onclick="downloadDirectoryResults()">Export CSV ↓</button><button type="button" class="btn-table" onclick="window.WebGuardLive.cancel()">Stop</button><span class="live-pulse" aria-hidden="true"></span></div></div>
+    <div class="live-progress-track"><span id="directoryProgressBar"></span></div>
+    <div class="live-progress-meta"><span id="directoryProgressText">Preparing wordlist…</span><span id="directoryProgressCount">0 paths</span></div>
+    <div class="directory-live-confirmation" id="directoryWordlistConfirmation">Selected entries will be confirmed as the run starts.</div>
+    <div class="directory-table-panel"><div class="directory-table-tools"><label for="directoryLiveFilter">Filter arriving paths</label><input id="directoryLiveFilter" type="search" placeholder="Search path, status, or content type" oninput="filterDirectoryRows(this.value)"><span id="directoryLiveVisibleCount">0 paths</span></div>
+      <div class="table-responsive"><table class="data-table" id="directoryLiveTable"><thead><tr><th>Path</th><th>HTTP</th><th>Response</th><th>Content type</th><th>Location</th></tr></thead><tbody id="directoryLiveRows"></tbody></table></div>
+      <p class="live-empty" id="directoryLiveEmpty">No matching responses yet. Found paths will appear here while other candidates continue checking.</p>
+    </div>
+    <p id="directoryLiveError" class="live-error" hidden></p>
+  </section>
+
+  {% if result %}
+  <section class="directory-results" aria-labelledby="directory-results-title">
+    <div class="directory-results-heading">
+      <div><p class="section-kicker">PATH INVENTORY / {{ result.profile|upper }}</p><h2 id="directory-results-title">Responses for <code>{{ result.hostname }}</code></h2><p class="muted-desc">{{ result.resolved_ip }} · approved scope: {{ result.allowed_hosts|join(', ') }}</p></div>
+      <button type="button" class="btn-action" onclick="downloadDirectoryResults()">Export response list <span aria-hidden="true">↓</span></button>
+    </div>
+    <div class="directory-metrics">
+      <article><span>PATHS CHECKED</span><strong>{{ result.paths_checked }}</strong><small>candidate cap applies</small></article>
+      <article><span>RESPONSES FOUND</span><strong>{{ result.responses_found }}</strong><small>200–403 and redirects</small></article>
+      <article><span>REQUESTS SENT</span><strong>{{ result.request_count }}</strong><small>limit {{ result.request_limit }}</small></article>
+      <article class="{% if result.rate_limited %}metric-alert{% endif %}"><span>TARGET STATUS</span><strong>{{ 'Rate limited' if result.rate_limited else 'Within limits' }}</strong><small>{{ 'Stopped after HTTP 429' if result.rate_limited else 'No 429 response observed' }}</small></article>
+    </div>
+    {% if result.results %}
+    <div class="directory-table-panel">
+      <div class="directory-table-tools"><label for="directoryFilter">Filter results</label><input id="directoryFilter" type="search" placeholder="Search path, status, or content type" oninput="filterDirectoryRows(this.value)"><span id="directoryVisibleCount">{{ result.results|length }} paths</span></div>
+      <div class="table-responsive"><table class="data-table" id="directoryResultsTable">
+        <thead><tr><th scope="col">Path</th><th scope="col">HTTP</th><th scope="col">Response</th><th scope="col">Content type</th><th scope="col">Location</th></tr></thead>
+        <tbody>{% for item in result.results %}
+        <tr class="directory-result-row"><td class="url-cell">/{{ item.path }}</td><td><span class="http-status status-{{ item.status_code }}">{{ item.status_code }}</span></td><td>{{ item.classification }}</td><td>{{ item.content_type or '—' }}</td><td class="directory-location">{{ item.location or '—' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+    </div>
+    {% else %}
+    <div class="directory-empty"><span aria-hidden="true">∅</span><h3>No paths returned an inventory response</h3><p>Try a deeper profile or a purpose-specific/custom list if the target is in scope.</p></div>
+    {% endif %}
+  </section>
+  {% endif %}
+</main>
+<script>
+async function syncSelectedDirectoryList(button) {
+  const select = document.getElementById('directoryWordlist');
+  const status = document.getElementById('directoryWordlistStatus');
+  const listId = select.value;
+  if (listId === 'auto') { status.textContent = 'The built-in mix is available offline.'; return; }
+  button.disabled = true; status.textContent = 'Downloading selected list…';
+  try {
+    const response = await fetch('{{ url_for("api_sync_wordlists") }}', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({list_ids:[listId]})});
+    const data = await response.json(); const item = data.results && data.results[listId];
+    if (!response.ok || !item || item.status !== 'synced') throw new Error(item?.error || data.message || 'Download failed');
+    const option = select.querySelector(`option[value="${listId}"]`);
+    if (option) { option.textContent = option.textContent.replace(' · sync first',''); option.removeAttribute('data-not-installed'); }
+    status.textContent = `Cached ${item.entries} lines. Ready for a scan.`;
+  } catch (error) { status.textContent = `Could not download list: ${error.message}`; }
+  finally { button.disabled = false; }
+}
+function filterDirectoryRows(value) {
+  const query = value.trim().toLowerCase(); let visible = 0;
+  document.querySelectorAll('.directory-result-row').forEach(row => { const show = row.innerText.toLowerCase().includes(query); row.hidden = !show; if (show) visible++; });
+  ['directoryLiveVisibleCount', 'directoryVisibleCount'].forEach(id => {
+    const counter = document.getElementById(id);
+    if (counter) counter.textContent = `${visible} paths`;
+  });
+}
+function downloadDirectoryResults() {
+  const rows = [...document.querySelectorAll('.directory-result-row:not([hidden])')];
+  const lines = ['path,status,classification,content_type,location', ...rows.map(row => [...row.children].map(cell => `"${cell.innerText.replaceAll('"','""')}"`).join(','))];
+  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([lines.join('\n')], {type:'text/csv'})); link.download = 'webguard-directory-discovery.csv'; link.click(); URL.revokeObjectURL(link.href);
+}
+const directoryForm = document.getElementById('directoryForm');
+const directoryCustomInput = document.getElementById('customDirectoryEntries');
+function updateDirectoryWordlistPreview() {
+  const lines = [...new Set(directoryCustomInput.value.split(/\r?\n/).map(value => value.trim()).filter(value => value && !value.startsWith('#')))];
+  const caps = {quick:30, standard:100, deep:500}; const profileSelect = directoryForm.querySelector('select[name="profile"]');
+  const cap = caps[profileSelect.value] || 100;
+  document.getElementById('directoryWordlistStatus').textContent = lines.length
+    ? `${lines.length} pasted entries · up to ${Math.min(lines.length, cap)} included first under this ${cap}-path cap.`
+    : 'No pasted entries. Built-in paths work offline; selected SecLists lists are cached locally.';
+}
+directoryCustomInput.addEventListener('input', updateDirectoryWordlistPreview);
+directoryForm.querySelector('select[name="profile"]').addEventListener('change', updateDirectoryWordlistPreview);
+updateDirectoryWordlistPreview();
+directoryForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const panel = document.getElementById('directoryLivePanel'); const tbody = document.getElementById('directoryLiveRows');
+  const progress = document.getElementById('directoryProgressBar'); const progressText = document.getElementById('directoryProgressText');
+  const progressCount = document.getElementById('directoryProgressCount'); const confirmation = document.getElementById('directoryWordlistConfirmation');
+  const errorBox = document.getElementById('directoryLiveError');
+  panel.hidden = false; tbody.replaceChildren(); errorBox.hidden = true; progress.style.width = '0%';
+  progressText.textContent = 'Starting scoped path checks…'; progressCount.textContent = '0 paths';
+  document.getElementById('directoryLiveEmpty').hidden = false;
+  panel.scrollIntoView({behavior:'smooth', block:'start'});
+  window.WebGuardLive.runForm(directoryForm, '{{ url_for("stream_directory_discovery") }}', {
+    onUpdate(data) {
+      if (data.kind === 'directory_progress') {
+        const total = data.total || 1; progress.style.width = `${Math.min(100, data.checked / total * 100)}%`;
+        progressText.textContent = `Checked ${data.path}${data.custom ? ' · YOUR LIST' : ''} · ${data.status_code || 'request failed'}`;
+        progressCount.textContent = `${data.checked} / ${data.total} paths`;
+      } else if (data.kind === 'directory_result') {
+        const item = data.item || {}; const row = document.createElement('tr'); row.className = 'directory-result-row';
+        const values = [item.path ? `/${item.path}` : '', item.status_code || '', item.classification || '', item.content_type || '—', item.location || '—'];
+        values.forEach((value, index) => { const cell = document.createElement('td'); cell.textContent = value; if (index === 0) cell.className = 'url-cell'; if (index === 4) cell.className = 'directory-location'; if (index === 1) { const badge = document.createElement('span'); badge.className = `http-status status-${item.status_code}`; badge.textContent = value; cell.replaceChildren(badge); } row.append(cell); });
+        if (item.custom) { row.dataset.custom = 'true'; const mark = document.createElement('small'); mark.className = 'custom-wordlist-tag'; mark.textContent = ' YOUR LIST'; row.firstElementChild.append(mark); } tbody.append(row); document.getElementById('directoryLiveEmpty').hidden = true;
+        const count = tbody.querySelectorAll('tr').length;
+        const liveCounter = document.getElementById('directoryLiveVisibleCount');
+        if (liveCounter) liveCounter.textContent = `${count} paths`;
+      }
+    },
+    onComplete(result) {
+      const included = result.paths_included ?? result.paths_checked ?? 0;
+      progress.style.width = '100%'; progressText.textContent = `Complete · ${result.responses_found} response paths`;
+      progressCount.textContent = `${result.paths_checked} of ${included} candidates checked`;
+      confirmation.textContent = `Wordlist “${result.wordlist_id === 'auto' ? 'Balanced built-in mix' : result.wordlist_id}” used · ${result.custom_entries_used} of ${result.custom_entries_provided} pasted entries included · ${result.custom_entries_checked} custom entries actually checked · ${result.paths_checked} of ${included} candidates checked.`;
+      document.getElementById('directoryLiveEmpty').textContent = result.responses_found ? 'All matching response paths are shown above.' : 'No matching responses were found in this pass.';
+      document.getElementById('directoryLiveEmpty').hidden = result.responses_found > 0;
+    },
+    onError(error) { errorBox.hidden = false; errorBox.textContent = error.message; progressText.textContent = 'Discovery stopped'; }
+  });
+});
+</script>
+{% endblock %}

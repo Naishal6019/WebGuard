@@ -1,0 +1,391 @@
+{% extends "base.html" %}
+
+{% block title %}WebGuard – Subdomain Discovery & Active HTTPX Probing{% endblock %}
+
+{% block content %}
+<main class="page-container subdomains-page">
+
+  <!-- Hero Section -->
+  <section class="hero-banner">
+    <div class="hero-badge">&#x1F50D; Attack Surface Reconnaissance & HTTPX Probing</div>
+    <h1 class="hero-title">Active Subdomain <span class="gradient-text">Discovery & Mapping</span></h1>
+    <p class="hero-subtitle">
+      Automated Certificate Transparency enumeration and high-value brute-forcing. Resolves live DNS and utilizes HTTPX with connection pooling to fingerprint active web services.
+    </p>
+  </section>
+
+  <!-- Input Form -->
+  <section class="scan-card">
+    <form method="POST" action="{{ url_for('subdomains') }}" class="scan-form" id="subdomainForm">
+      <div class="input-group">
+        <span class="input-icon">&#x1F5FA;</span>
+        <input 
+          type="text" 
+          id="domainInput"
+          name="domain" 
+          value="{{ domain or '' }}"
+          placeholder="example.com" 
+          required 
+          autocomplete="off"
+          class="url-input"
+        >
+        <button type="submit" class="btn-scan" id="discoverBtn">
+          <span class="btn-text">Discover Subdomains</span>
+          <span class="btn-loader" style="display:none;">&#x23F3; Probing DNS & HTTPX...</span>
+        </button>
+      </div>
+
+      <label class="field-label" for="subdomainProfile">Discovery profile</label>
+      <select id="subdomainProfile" name="profile">
+        <option value="quick"{% if profile == 'quick' %} selected{% endif %}>Quick · up to 60 candidates</option>
+        <option value="standard"{% if profile == 'standard' %} selected{% endif %}>Standard · up to 250 candidates</option>
+        <option value="deep"{% if profile == 'deep' %} selected{% endif %}>Deep · up to 500 candidates</option>
+      </select>
+      <label class="field-label" for="subdomainWordlist">DNS prefix wordlist</label>
+      <select id="subdomainWordlist" name="wordlist_id">
+        <option value="auto">Balanced built-in mix</option>
+        {% for item in wordlists if item.kind == 'subdomains' %}
+        <option value="{{ item.id }}"{% if wordlist_id == item.id %} selected{% endif %}{% if not item.installed %} data-not-installed="true"{% endif %}>{{ item.label }}{% if not item.installed %} · sync first{% endif %}</option>
+        {% endfor %}
+      </select>
+      <div class="form-options" style="margin:8px 0 12px;">
+        <button type="button" class="btn-table" onclick="syncSelectedWordlist('subdomainWordlist','subdomainWordlistStatus',this)">Download selected SecLists file</button>
+        <span id="subdomainWordlistStatus" class="field-help" aria-live="polite">The chosen list is bounded by the discovery profile.</span>
+      </div>
+      <label class="field-label" for="customDnsWordlist">Add your own DNS prefixes</label>
+      <textarea id="customDnsWordlist" name="custom_wordlist" rows="6" maxlength="250000" placeholder="One prefix per line&#10;portal&#10;api-v2&#10;preprod" aria-describedby="customDnsWordlistHelp">{{ custom_wordlist }}</textarea>
+      <p class="field-help" id="customDnsWordlistHelp">Enter prefixes, not full domains. They are combined with this discovery run and capped by its profile.</p>
+      <label class="checkbox-container"><input type="checkbox" name="use_passive" value="1"{% if use_passive %} checked{% endif %}><span>Query public sources crt.sh, HackerTarget, RapidDNS, and AnubisDB with this domain</span></label>
+
+      <div class="form-options">
+        <span class="preset-label">Quick Recon:</span>
+        <div class="quick-presets">
+          <button type="button" class="preset-btn" onclick="setDomain('nmap.org')">nmap.org</button>
+          <button type="button" class="preset-btn" onclick="setDomain('example.com')">example.com</button>
+          <button type="button" class="preset-btn" onclick="setDomain('cloudflare.com')">cloudflare.com</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <section class="live-scan-panel enum-live-panel" id="subdomainLivePanel" hidden aria-live="polite" aria-labelledby="subdomainLiveTitle">
+    <div class="live-scan-heading"><div><p class="section-kicker">LIVE DNS / HTTP ENUMERATION</p><h2 id="subdomainLiveTitle">Resolving candidate hosts</h2></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><button type="button" class="btn-table" onclick="copyAllUrls()">Copy URLs</button><button type="button" class="btn-table" onclick="downloadUrlsTxt()">Export TXT</button><button type="button" class="btn-table" onclick="downloadUrlsCsv()">Export CSV</button><button type="button" class="btn-table" onclick="window.WebGuardLive.cancel()">Stop</button><span class="live-pulse" aria-hidden="true"></span></div></div>
+    <div class="live-progress-track"><span id="subdomainProgressBar"></span></div>
+    <div class="live-progress-meta"><span id="subdomainProgressText">Building candidate set…</span><span id="subdomainProgressCount">Waiting for DNS</span></div>
+    <p class="directory-live-confirmation" id="subdomainWordlistConfirmation">Custom prefix entries will be confirmed after the run.</p>
+    <span id="subdomainExportStatus" class="field-help" aria-live="polite" style="display:block;margin-bottom:8px;"></span>
+    <div class="directory-table-panel"><div class="directory-table-tools"><label for="subdomainLiveFilter">Filter hosts</label><input id="subdomainLiveFilter" type="search" placeholder="Filter host, IP, HTTP status" oninput="filterSubdomainLive(this.value)"><span id="subdomainLiveCount">0 hosts</span></div>
+      <div class="table-responsive"><table class="data-table"><thead><tr><th>Hostname</th><th>IP</th><th>HTTP</th><th>Title / status</th></tr></thead><tbody id="subdomainLiveRows"></tbody></table></div>
+      <p class="live-empty" id="subdomainLiveEmpty">Resolved and responding hosts will appear here as probes finish.</p>
+    </div>
+    <p id="subdomainLiveError" class="live-error" hidden></p>
+  </section>
+
+  {% if results %}
+  <!-- Recon Summary Metrics -->
+  <section class="metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 24px;">
+    <div class="metric-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Target Domain</div>
+      <div style="font-size: 18px; font-weight: 800; color: var(--accent-cyan); font-family: 'JetBrains Mono', monospace; word-break: break-all;">{{ results.base_domain }}</div>
+    </div>
+    <div class="metric-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Active Web Services</div>
+      <div style="font-size: 26px; font-weight: 800; color: var(--color-good);">{{ results.active_count }}</div>
+    </div>
+    <div class="metric-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">DNS Resolved (Total)</div>
+      <div style="font-size: 26px; font-weight: 800; color: var(--accent-cyan);">{{ results.total_dns_resolved }}</div>
+    </div>
+    <div class="metric-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">DNS-Only (No Web Port)</div>
+      <div style="font-size: 26px; font-weight: 800; color: var(--color-medium);">{{ results.dns_only_count }}</div>
+    </div>
+    <div class="metric-card">
+      <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Unresolvable / Offline</div>
+      <div style="font-size: 26px; font-weight: 800; color: var(--text-muted);">{{ results.inactive_count }}</div>
+    </div>
+  </section>
+
+  <!-- Filter, Search and Export Toolbar -->
+  <section class="recent-scans-panel" style="margin-bottom: 24px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:18px;">
+      <div style="display:flex; gap:10px; align-items:center; flex: 1; min-width: 280px;">
+        <input 
+          type="text" 
+          id="subSearchInput" 
+          placeholder="&#x1F50D; Filter subdomains by name, IP, status, or server..." 
+          onkeyup="filterSubdomainList()"
+          style="background:var(--bg-primary); border:1px solid var(--border-color); color:var(--text-primary); padding:8px 14px; border-radius:8px; font-size:13px; width:100%;"
+        >
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn-table" onclick="copyAllUrls()">&#x1F4CB; Copy All URLs</button>
+        <button class="btn-table" onclick="downloadUrlsTxt()">&#x2935; Export TXT</button>
+        <button class="btn-table" onclick="downloadUrlsCsv()">&#x1F4CA; Export CSV</button>
+      </div>
+    </div>
+
+    <!-- Active Subdomains Table / List -->
+    <div class="panel-header" style="border-top:1px solid var(--border-color); padding-top:16px;">
+      <h2>Active Web Subdomains (<span id="visibleCount">{{ results.subdomains|length }}</span>)</h2>
+      <span class="muted-legal">Verified with HTTPX</span>
+    </div>
+
+    {% if results.subdomains %}
+    <div class="table-responsive">
+      <table class="data-table" id="subdomainsTable">
+        <thead>
+          <tr>
+            <th>Subdomain / Host</th>
+            <th>Resolved IP</th>
+            <th>HTTP Status</th>
+            <th>Protocol</th>
+            <th>Latency</th>
+            <th>Server & Title</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sub in results.subdomains %}
+          <tr class="subdomain-row" data-subdomain="{{ sub.subdomain }}" data-ip="{{ sub.ip }}" data-status="{{ sub.http_status }}" data-server="{{ sub.server }}" data-title="{{ sub.title }}" data-url="{{ sub.active_url }}">
+            <td class="url-cell">
+              <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981; margin-right:6px;"></span>
+              <a href="{{ sub.active_url }}" target="_blank" style="color:var(--text-primary); text-decoration:none; font-weight:700;">{{ sub.subdomain }}</a>
+              {% if sub.technologies %}
+              <div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap;">
+                {% for tech in sub.technologies %}
+                  <span class="san-tag" style="font-size:10px; padding:1px 6px;">{{ tech }}</span>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </td>
+            <td><code>{{ sub.ip }}</code></td>
+            <td>
+              <span class="badge badge-{{ 'good' if sub.http_status and sub.http_status < 400 else 'medium' if sub.http_status == 403 or sub.http_status == 401 else 'critical' }}">
+                {{ sub.http_status or 'N/A' }}
+              </span>
+            </td>
+            <td>
+              <span class="badge badge-{{ 'good' if sub.https_available else 'medium' }}">
+                {{ 'HTTPS' if sub.https_available else 'HTTP' }}
+              </span>
+            </td>
+            <td>{{ sub.response_time_ms }} ms</td>
+            <td>
+              <small style="color:var(--text-secondary); display:block;"><b>Server:</b> {{ sub.server }}</small>
+              <small class="muted-desc" style="display:block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ sub.title }}</small>
+            </td>
+            <td>
+              <form method="POST" action="{{ url_for('index') }}" style="display:inline;">
+                <input type="hidden" name="url" value="{{ sub.active_url }}">
+                <button type="submit" class="btn-table" style="cursor:pointer; color:var(--accent-cyan); border-color:var(--accent-cyan); white-space:nowrap;">
+                  Audit Host &rarr;
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-findings">
+      <h3>No Active Web Services Found</h3>
+      <p>Candidate subdomains did not respond on ports 80/443 for domain '{{ results.base_domain }}'.</p>
+    </div>
+    {% endif %}
+
+    <!-- DNS-Only Subdomains Section -->
+    {% if results.dns_only %}
+    <details style="margin-top:24px; background:var(--bg-primary); border:1px solid var(--border-color); border-radius:10px; padding:16px;">
+      <summary style="font-size:14px; font-weight:700; color:var(--text-secondary); cursor:pointer;">
+        &#x1F50C; View DNS-Only Hosts ({{ results.dns_only|length }} resolved names with no active web server)
+      </summary>
+      <div class="table-responsive" style="margin-top:14px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Subdomain</th>
+              <th>IP Address</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in results.dns_only %}
+            <tr>
+              <td><code>{{ item.subdomain }}</code></td>
+              <td><code>{{ item.ip }}</code></td>
+              <td><span class="badge badge-info">{{ item.status }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+
+  </section>
+  {% endif %}
+
+</main>
+
+<script>
+async function syncSelectedWordlist(selectId, statusId, button) {
+  const listId = document.getElementById(selectId).value;
+  const status = document.getElementById(statusId);
+  if (listId === 'auto') { status.textContent = 'The built-in mix is already available.'; return; }
+  button.disabled = true; status.textContent = 'Downloading selected list…';
+  try {
+    const response = await fetch('{{ url_for("api_sync_wordlists") }}', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({list_ids:[listId]})});
+    const data = await response.json();
+    const item = data.results && data.results[listId];
+    if (!response.ok || !item || item.status !== 'synced') throw new Error(item?.error || data.message || 'Download failed');
+    const option = document.querySelector(`#${selectId} option[value="${listId}"]`);
+    if (option) { option.textContent = option.textContent.replace(' · sync first',''); option.removeAttribute('data-not-installed'); }
+    status.textContent = `Ready: ${item.entries} entries cached locally.`;
+  } catch (error) { status.textContent = `Could not download list: ${error.message}`; }
+  finally { button.disabled = false; }
+}
+
+function filterSubdomainLive(value) {
+  const query = value.trim().toLowerCase(); let visible = 0;
+  document.querySelectorAll('.subdomain-live-row').forEach(row => { const show = row.innerText.toLowerCase().includes(query); row.hidden = !show; if (show) visible++; });
+  document.getElementById('subdomainLiveCount').textContent = `${visible} hosts`;
+}
+const subdomainForm = document.getElementById('subdomainForm');
+const customDnsInput = document.getElementById('customDnsWordlist');
+function updateDnsWordlistPreview() {
+  const lines = [...new Set(customDnsInput.value.split(/\r?\n/).map(value => value.trim()).filter(value => value && !value.startsWith('#')))];
+  const caps = {quick:60, standard:250, deep:500}; const cap = caps[document.getElementById('subdomainProfile').value] || 250;
+  document.getElementById('customDnsWordlistHelp').textContent = `${lines.length} custom prefixes entered. Up to ${Math.min(lines.length, cap)} can be included under the profile cap; WebGuard confirms actual use below.`;
+}
+customDnsInput.addEventListener('input', updateDnsWordlistPreview);
+document.getElementById('subdomainProfile').addEventListener('change', updateDnsWordlistPreview);
+updateDnsWordlistPreview();
+subdomainForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const panel = document.getElementById('subdomainLivePanel'); const body = document.getElementById('subdomainLiveRows');
+  const bar = document.getElementById('subdomainProgressBar'); const text = document.getElementById('subdomainProgressText');
+  const count = document.getElementById('subdomainProgressCount'); const confirmation = document.getElementById('subdomainWordlistConfirmation');
+  const errorBox = document.getElementById('subdomainLiveError');
+  panel.hidden = false; body.replaceChildren(); errorBox.hidden = true; bar.style.width = '0%'; text.textContent = 'Starting candidate enumeration…'; count.textContent = 'Waiting for DNS';
+  document.getElementById('subdomainLiveEmpty').hidden = false; panel.scrollIntoView({behavior:'smooth', block:'start'});
+  window.WebGuardLive.runForm(subdomainForm, '{{ url_for("stream_subdomain_discovery") }}', {
+    onUpdate(data) {
+      if (data.kind === 'enum_stage') {
+        text.textContent = data.message || `${data.stage} discovery running…`;
+        const fraction = data.total ? data.completed / data.total : 0;
+        bar.style.width = `${Math.min(96, fraction * (data.stage === 'http' ? 45 : 50) + (data.stage === 'http' ? 50 : 0))}%`;
+        count.textContent = data.stage === 'dns' ? `${data.completed} / ${data.total} DNS candidates · ${data.resolved || 0} resolved` : `${data.completed} / ${data.total} ${data.stage} checks`;
+      } else if (data.kind === 'subdomain_result') {
+        const item = data.item || {}; const row = document.createElement('tr'); row.className = 'subdomain-live-row';
+        row.dataset.subdomain = item.subdomain || '';
+        row.dataset.ip = item.ip || '';
+        row.dataset.status = item.http_status || '';
+        row.dataset.server = item.server || '';
+        row.dataset.title = item.title || item.status || '';
+        row.dataset.url = item.active_url || '';
+        [item.subdomain || '', item.ip || '', item.http_status || 'DNS only', item.title || item.status || item.server || 'HTTP service found'].forEach((value, idx) => { const cell = document.createElement('td'); cell.textContent = value; if (idx === 0) cell.className = 'url-cell'; row.append(cell); });
+        body.append(row); document.getElementById('subdomainLiveEmpty').hidden = true;
+        document.getElementById('subdomainLiveCount').textContent = `${body.querySelectorAll('tr').length} hosts`;
+      }
+    },
+    onComplete(data) {
+      bar.style.width = '100%'; text.textContent = `Complete · ${data.active_count} web services · ${data.dns_only_count} DNS-only hosts`;
+      count.textContent = `${data.total_dns_resolved} resolved / ${data.total_candidates} candidates`;
+      confirmation.textContent = `Wordlist “${data.wordlist_id === 'auto' ? 'Balanced built-in mix' : data.wordlist_id}” used · ${data.custom_prefixes_used} of ${data.custom_prefixes_provided} custom prefixes included in the ${data.total_candidates} DNS candidates · ${data.wordlist_entries_used} selected wordlist candidates used.`;
+      document.getElementById('subdomainLiveEmpty').textContent = body.children.length ? 'Enumeration complete. All discovered hosts are shown above.' : 'Enumeration complete. No responding hosts were found.';
+    },
+    onError(error) { errorBox.hidden = false; errorBox.textContent = error.message; text.textContent = 'Enumeration stopped'; }
+  });
+});
+
+function setDomain(d) {
+  document.getElementById('domainInput').value = d;
+}
+
+function filterSubdomainList() {
+  const query = document.getElementById('subSearchInput').value.toLowerCase();
+  const rows = document.querySelectorAll('.subdomain-row');
+  let visible = 0;
+
+  rows.forEach(row => {
+    const text = (row.getAttribute('data-subdomain') + " " +
+                  row.getAttribute('data-ip') + " " +
+                  row.getAttribute('data-status') + " " +
+                  row.getAttribute('data-server') + " " +
+                  row.getAttribute('data-title')).toLowerCase();
+
+    if (text.includes(query)) {
+      row.style.display = '';
+      visible++;
+    } else {
+      row.style.display = 'none';
+    }
+  });
+
+  const countElem = document.getElementById('visibleCount');
+  if (countElem) countElem.innerText = visible;
+}
+
+function setExportStatus(msg) {
+  const el = document.getElementById('subdomainExportStatus');
+  if (el) el.textContent = msg;
+}
+
+function getAllRows() {
+  const liveRows = [...document.querySelectorAll('.subdomain-live-row')];
+  const staticRows = [...document.querySelectorAll('.subdomain-row')];
+  return liveRows.length ? liveRows : staticRows;
+}
+
+function getAllUrls() {
+  return getAllRows().map(r => r.getAttribute('data-url')).filter(Boolean);
+}
+
+function copyAllUrls() {
+  const urls = getAllUrls();
+  if (urls.length === 0) { setExportStatus('No active HTTP URLs to copy yet.'); return; }
+  navigator.clipboard.writeText(urls.join('\n')).then(() => {
+    setExportStatus(`Copied ${urls.length} URL(s) to clipboard.`);
+  }).catch(() => setExportStatus('Clipboard access unavailable.'));
+}
+
+function downloadUrlsTxt() {
+  const urls = getAllUrls();
+  if (urls.length === 0) { setExportStatus('No active HTTP URLs to export yet.'); return; }
+  const objectUrl = URL.createObjectURL(new Blob([urls.join('\n')], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `subdomains_{{ results.base_domain if results else 'export' }}.txt`;
+  a.click();
+  URL.revokeObjectURL(objectUrl);
+  setExportStatus(`Exported ${urls.length} URL(s) as TXT.`);
+}
+
+function downloadUrlsCsv() {
+  const rows = getAllRows();
+  if (rows.length === 0) { setExportStatus('No subdomains to export yet.'); return; }
+
+  let csvContent = "Subdomain,IP,Status,Server,Title,URL\n";
+  rows.forEach(r => {
+    const sub = r.getAttribute('data-subdomain') || '';
+    const ip = r.getAttribute('data-ip') || '';
+    const status = r.getAttribute('data-status') || '';
+    const server = (r.getAttribute('data-server') || '').replace(/"/g, '""');
+    const title = (r.getAttribute('data-title') || '').replace(/"/g, '""');
+    const url = r.getAttribute('data-url') || '';
+    csvContent += `"${sub}","${ip}","${status}","${server}","${title}","${url}"\n`;
+  });
+
+  const objectUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `subdomains_{{ results.base_domain if results else 'export' }}.csv`;
+  a.click();
+  URL.revokeObjectURL(objectUrl);
+  setExportStatus(`Exported ${rows.length} row(s) as CSV.`);
+}
+</script>
+{% endblock %}

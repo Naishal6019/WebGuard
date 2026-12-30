@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+
+{% block title %}WebGuard – Scan History{% endblock %}
+
+{% block content %}
+<main class="page-container">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FIELD LOG / SAVED ASSESSMENTS</p>
+      <h1>Assessment archive<span class="heading-period">.</span></h1>
+      <p>Review past runs, compare changes, and tune the wordlists used for your recon passes.</p>
+    </div>
+    <div class="header-actions">
+      <a href="{{ url_for('assets') }}" class="btn-action">Saved assets</a>
+      <a href="{{ url_for('compare_reports') }}" class="btn-action">Compare reports</a>
+      <a href="{{ url_for('index') }}" class="btn-scan">New scan <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+
+  {% if batch_results %}
+  <div class="batch-results-panel">
+    <div class="panel-header"><div><p class="section-kicker">Batch output</p><h2>Assessment results</h2></div></div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Target</th>
+          <th>Score</th>
+          <th>Grade</th>
+          <th>Critical</th>
+          <th>High</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in batch_results %}
+        <tr>
+          <td><b>{{ b.target }}</b></td>
+          <td><b>{{ b.score }}/100</b></td>
+          <td><span class="grade-badge grade-{{ b.grade }}">{{ b.grade }}</span></td>
+          <td><span class="badge badge-critical">{{ b.critical }}</span></td>
+          <td><span class="badge badge-high">{{ b.high }}</span></td>
+          <td>{{ b.status }}</td>
+          <td>
+            {% if b.id %}
+            <a href="{{ url_for('dashboard', scan_id=b.id) }}" class="btn-table">View Report</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <section class="history-tools-grid" aria-label="Batch scanning and wordlist management">
+    <div class="history-tool-card batch-tool-card">
+      <div class="tool-card-heading"><span class="tool-index">A / 01</span><span class="tool-glyph" aria-hidden="true">↗</span></div>
+      <h2>Batch reconnaissance</h2>
+      <p class="muted-desc">Run the same bounded website scan against up to 15 in-scope targets.</p>
+      <form method="POST" action="{{ url_for('batch_scan') }}" id="batchScanForm">
+        <label class="field-label" for="batchTargets">Targets <span>one URL per line</span></label>
+        <textarea id="batchTargets" name="targets" rows="4" placeholder="https://example.com&#10;https://target2.com"></textarea>
+        <label class="field-label" for="batchAllowedHosts">Additional exact hostnames <span>optional</span>
+          <input id="batchAllowedHosts" type="text" name="allowed_hosts" placeholder="www.example.com">
+        </label>
+        <div class="batch-options">
+        <label class="field-label">Request ceiling per target
+          <input type="number" name="request_limit" min="1" max="5000" value="300">
+        </label>
+        <label class="field-label">Discovery depth
+          <select name="profile"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="deep">Deep</option></select>
+        </label>
+        </div>
+        <div class="batch-consents"><label class="checkbox-container"><input type="checkbox" name="external_intel" value="1"> Third-party ASN/archive lookups</label><label class="checkbox-container"><input type="checkbox" name="cve_lookup" value="1"> Exact-version NVD lookup</label><label class="checkbox-container"><input type="checkbox" name="allow_local" value="1"> Include local targets</label></div>
+        <button type="submit" class="btn-scan">Launch batch <span aria-hidden="true">↗</span></button>
+      </form>
+    </div>
+
+    <div class="history-tool-card wordlist-tool-card">
+      <div class="tool-card-heading"><span class="tool-index">B / 02</span><span class="tool-glyph" aria-hidden="true">≋</span></div>
+      <h2>Wordlist library</h2>
+      <p class="muted-desc">Cache purpose-specific lists or upload your own text file. WebGuard applies the selected scan profile cap.</p>
+      <div class="wordlist-sync-row">
+        <button onclick="syncSecLists()" id="syncBtn" class="btn-action">Sync available sources <span aria-hidden="true">↻</span></button>
+        <a href="{{ url_for('recon_tools') }}" class="btn-table">Manage uploaded lists →</a>
+        <span id="syncStatus" class="inline-status" aria-live="polite"></span>
+      </div>
+      <div class="upload-dropzone">
+        <span class="upload-icon" aria-hidden="true">＋</span>
+        <label class="field-label" for="wordlistFileInput">Add a custom .txt list</label>
+        <p>One entry per line. Choose what the entries represent.</p>
+        <div class="upload-controls">
+          <select id="wordlistKind" aria-label="Custom list purpose"><option value="discovery">Web paths and API routes</option><option value="subdomains">DNS subdomain prefixes</option></select>
+          <input type="file" id="wordlistFileInput" accept=".txt,text/plain" aria-label="Choose a custom wordlist text file">
+          <button onclick="uploadWordlist()" class="btn-scan" type="button">Upload list</button>
+        </div>
+        <span id="uploadStatus" class="inline-status" aria-live="polite"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="live-scan-panel" id="batchLivePanel" hidden aria-live="polite" style="margin-bottom:24px;">
+    <div class="live-scan-heading"><div><p class="section-kicker">LIVE BATCH PROGRESS</p><h2>Running batch assessments</h2></div><div style="display:flex;align-items:center;gap:8px;"><button type="button" class="btn-table" onclick="window.WebGuardLive.cancel()">Stop</button><span class="live-pulse" aria-hidden="true"></span></div></div>
+    <div class="live-progress-track"><span id="batchProgressBar"></span></div>
+    <div class="live-progress-meta"><span id="batchProgressText">Starting…</span><span id="batchProgressCount">0 targets</span></div>
+    <div class="table-responsive" style="margin-top:12px;"><table class="data-table"><thead><tr><th>Target</th><th>Score</th><th>Grade</th><th>Critical</th><th>High</th><th>Status</th><th>Report</th></tr></thead><tbody id="batchLiveRows"></tbody></table></div>
+    <p id="batchLiveError" class="live-error" hidden></p>
+  </section>
+
+  {% if scans %}
+  <section class="archive-table-panel"><div class="panel-header"><div><p class="section-kicker">Saved runs</p><h2>Recent assessments</h2></div><span class="result-count">{{ scans|length }} records shown</span></div><div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Target URL / Host</th>
+          <th>Score</th>
+          <th>Grade</th>
+          <th>Critical</th>
+          <th>High</th>
+          <th>Medium</th>
+          <th>Low</th>
+          <th>Scanned At</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for scan in scans %}
+        <tr>
+          <td class="url-cell"><b>{{ scan.hostname }}</b><br><small class="muted-desc">{{ scan.url }}</small></td>
+          <td>
+            <span class="score-pill score-{{ 'good' if scan.score >= 80 else 'medium' if scan.score >= 60 else 'danger' }}">
+              {{ scan.score }}/100
+            </span>
+          </td>
+          <td><span class="grade-badge grade-{{ scan.grade }}">{{ scan.grade }}</span></td>
+          <td><span class="badge badge-critical">{{ scan.critical_count }}</span></td>
+          <td><span class="badge badge-high">{{ scan.high_count }}</span></td>
+          <td><span class="badge badge-medium">{{ scan.medium_count }}</span></td>
+          <td><span class="badge badge-low">{{ scan.low_count }}</span></td>
+          <td class="time-cell">{{ scan.scanned_at }}</td>
+          <td class="actions-cell">
+            <a href="{{ url_for('dashboard', scan_id=scan.id) }}" class="btn-table">Dashboard</a>
+            <a href="{{ url_for('export_pdf', scan_id=scan.id) }}" class="btn-table btn-table-pdf">&#x1F4C4; PDF</a>
+            <form method="POST" action="{{ url_for('delete_scan_route', scan_id=scan.id) }}" style="display:inline;" onsubmit="return confirm('Delete this scan record?');">
+              <button type="submit" class="btn-table btn-table-del" aria-label="Delete scan {{ scan.hostname }}" title="Delete scan">&#x2715;</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div></section>
+  {% else %}
+  <div class="empty-findings">
+    <h3>No Scan History Found</h3>
+    <p>You haven't scanned any websites yet. Launch your first security scan!</p>
+    <a href="{{ url_for('index') }}" class="btn-scan" style="display:inline-block; margin-top:14px; text-decoration:none;">Start First Scan</a>
+  </div>
+  {% endif %}
+</main>
+<script>
+const batchForm = document.getElementById('batchScanForm');
+if (batchForm) {
+  batchForm.addEventListener('submit', function(event) {
+    event.preventDefault();
+    const panel = document.getElementById('batchLivePanel');
+    const tbody = document.getElementById('batchLiveRows');
+    const bar = document.getElementById('batchProgressBar');
+    const text = document.getElementById('batchProgressText');
+    const count = document.getElementById('batchProgressCount');
+    const errorBox = document.getElementById('batchLiveError');
+    panel.hidden = false; tbody.replaceChildren(); errorBox.hidden = true; bar.style.width = '0%';
+    text.textContent = 'Starting batch worker…'; count.textContent = '0 targets';
+    panel.scrollIntoView({behavior:'smooth', block:'start'});
+    window.WebGuardLive.runForm(batchForm, '{{ url_for("stream_batch_scan") }}', {
+      onUpdate(data) {
+        if (data.kind === 'batch_progress') {
+          text.textContent = `Scanning ${data.current}`;
+          count.textContent = `${data.completed} / ${data.total} targets`;
+          bar.style.width = `${data.total ? Math.min(100, (data.completed / data.total) * 100) : 0}%`;
+        } else if (data.kind === 'batch_result') {
+          const item = data.item || {};
+          const row = document.createElement('tr');
+          const cells = [item.target || '', `${item.score ?? 0}/100`, item.grade || '—', item.critical ?? 0, item.high ?? 0, item.status || ''];
+          cells.forEach(val => { const td = document.createElement('td'); td.textContent = String(val); row.append(td); });
+          const actionTd = document.createElement('td');
+          if (item.id) {
+            const link = document.createElement('a'); link.href = `/dashboard/${item.id}`; link.className = 'btn-table'; link.textContent = 'View Report';
+            actionTd.append(link);
+          }
+          row.append(actionTd);
+          tbody.append(row);
+          count.textContent = `${data.completed} / ${data.total} targets`;
+          bar.style.width = `${data.total ? Math.min(100, (data.completed / data.total) * 100) : 0}%`;
+        }
+      },
+      onComplete() { bar.style.width = '100%'; text.textContent = 'Batch assessment complete.'; },
+      onError(err) { errorBox.hidden = false; errorBox.textContent = err.message; text.textContent = 'Batch stopped'; }
+    });
+  });
+}
+</script>
+{% endblock %}
+

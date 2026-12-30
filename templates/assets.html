@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Saved assets · WebGuard{% endblock %}
+{% block content %}
+<main class="page-container review-page">
+  <header>
+    <a href="{{ url_for('history') }}" class="view-all-link">Back to history</a>
+    <h1>Saved assets</h1>
+    <p>Hosts in your scan history, with a link to each host’s latest report.</p>
+  </header>
+  {% if assets %}
+    <div class="table-responsive review-panel">
+      <table class="data-table">
+        <thead><tr><th scope="col">Hostname</th><th scope="col">Reports</th><th scope="col">Last observed</th><th scope="col">Latest report</th></tr></thead>
+        <tbody>
+          {% for asset in assets %}
+            <tr>
+              <td class="url-cell">{{ asset.hostname }}</td>
+              <td>{{ asset.scan_count }}</td>
+              <td>{{ asset.scanned_at }}</td>
+              <td><a href="{{ url_for('dashboard', scan_id=asset.id) }}" class="btn-table" aria-label="Open latest report for {{ asset.hostname }}">Open report</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>No hosts in your scan history yet.</p>
+  {% endif %}
+</main>
+{% endblock %}

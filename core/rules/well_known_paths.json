@@ -1,0 +1,10 @@
+[
+  ".well-known/openid-configuration",
+  ".well-known/oauth-authorization-server",
+  ".well-known/jwks.json",
+  ".well-known/assetlinks.json",
+  ".well-known/apple-app-site-association",
+  ".well-known/change-password",
+  "humans.txt",
+  "manifest.json"
+]

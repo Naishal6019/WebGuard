@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+
+{% block title %}WebGuard — Recon & Enumeration{% endblock %}
+
+{% block content %}
+<main class="page-container home-page">
+  <section class="hero-banner" aria-labelledby="page-title">
+    <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Web reconnaissance &amp; enumeration</p>
+    <h1 class="hero-title" id="page-title">Map the surface. Review the evidence.</h1>
+    <p class="hero-subtitle">Discover public routes, technologies, DNS records, and exposed assets, then review potential weaknesses found in the collected data.</p>
+  </section>
+
+  <section class="scan-card" aria-labelledby="scan-title">
+    <div class="scan-card-heading">
+      <div><p class="section-kicker">Recon &amp; enumeration</p><h2 id="scan-title">Map a website</h2></div>
+      <span class="scope-note">Public targets only by default</span>
+    </div>
+    <form method="POST" action="{{ url_for('index') }}" class="scan-form" id="scanForm">
+      <label class="field-label" for="urlInput">Website address</label>
+      <div class="input-group">
+        <input type="text" id="urlInput" name="url" placeholder="https://example.com" required autocomplete="url"
+          class="url-input" aria-describedby="scan-help">
+        <button type="submit" class="btn-scan" id="scanBtn">
+          <span class="btn-text">Start scan <span aria-hidden="true">→</span></span>
+          <span class="btn-loader" style="display:none;" aria-live="polite">Scanning…</span>
+        </button>
+      </div>
+      <p class="field-help" id="scan-help">Include a full URL to start from a specific path. WebGuard uses bounded same-host discovery and checks.</p>
+
+      <div class="form-options">
+        <label class="checkbox-container">
+          <input type="checkbox" name="allow_local" value="1">
+          <span>Include local or private targets</span>
+        </label>
+        <div class="quick-presets" aria-label="Example targets">
+          <span class="preset-label">Try an example:</span>
+          <button type="button" class="preset-btn" onclick="setPreset('https://example.com')">example.com</button>
+          <button type="button" class="preset-btn" onclick="setPreset('https://httpbin.org')">httpbin.org</button>
+        </div>
+      </div>
+      <details class="review-panel" style="margin-top:14px">
+        <summary>Scope and request controls</summary>
+        <label class="field-label" for="allowedHosts">Additional exact hostnames</label>
+        <input type="text" id="allowedHosts" name="allowed_hosts" placeholder="www.example.com, login.example.com" aria-describedby="scope-host-help">
+        <p class="field-help" id="scope-host-help">Optional. Only add hosts you are authorized to scan. Wildcards are not accepted.</p>
+        <label class="checkbox-container"><input type="checkbox" name="external_intel" value="1"><span>Allow third-party ASN and archive lookups (shares target IP/domain)</span></label>
+        <label class="checkbox-container"><input type="checkbox" name="cve_lookup" value="1"><span>Check exact software versions against NVD (shares product, version, and CPE only; target URL is not sent)</span></label>
+        <div class="form-options">
+          <label>Discovery depth <select name="profile"><option value="quick">Quick (30 path entries, 8 pages)</option><option value="standard" selected>Standard (100 path entries, 15 pages)</option><option value="deep">Deep (up to 500 path entries, 30 pages)</option></select></label>
+          <label>Web path / API route list
+            <select name="web_wordlist" id="webWordlistSelect">
+              <option value="auto">Balanced built-in mix</option>
+              {% for item in wordlists if item.kind == 'discovery' %}
+              <option value="{{ item.id }}"{% if not item.installed %} data-not-installed="true"{% endif %}>{{ item.label }}{% if not item.installed %} · sync first{% endif %}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Request ceiling <input type="number" name="request_limit" min="1" max="5000" value="300"></label>
+          <label>Delay between requests (seconds) <input type="number" name="min_interval" min="0" max="10" step="0.05" value="0.1"></label>
+        </div>
+        <div class="form-options" style="margin-top:10px;">
+          <button type="button" class="btn-table" onclick="syncSelectedWordlist('webWordlistSelect','webWordlistStatus',this)">Download selected SecLists file</button>
+          <span id="webWordlistStatus" class="field-help" aria-live="polite">Choose a path list for this scan. The selected list is capped by the discovery profile.</span>
+        </div>
+        <label class="field-label" for="customWebWordlist">Add your own web paths or API routes</label>
+        <textarea id="customWebWordlist" name="custom_wordlist" rows="6" maxlength="250000" placeholder="One relative path per line&#10;internal/&#10;api/v2/status&#10;.well-known/assetlinks.json" aria-describedby="customWebWordlistHelp"></textarea>
+        <p class="field-help" id="customWebWordlistHelp">0 custom entries ready. Entries are validated, used first, and capped by the selected profile. Reusable lists can be uploaded in Archive → Wordlist Library.</p>
+      </details>
+      <p class="scope-warning">Only scan systems you own or have permission to assess.</p>
+    </form>
+  </section>
+
+  <nav class="command-hub" aria-label="Quick navigation">
+    <a class="hub-pill" href="{{ url_for('directory_discovery') }}"><span class="hub-dot"></span> Directory Discovery <span>→</span></a>
+    <a class="hub-pill" href="{{ url_for('subdomains') }}"><span class="hub-dot"></span> Subdomain Enum <span>→</span></a>
+    <a class="hub-pill" href="{{ url_for('recon_tools') }}"><span class="hub-dot hub-dot-accent"></span> Tools &amp; 33 CLI Adapters <span>→</span></a>
+    <a class="hub-pill" href="{{ url_for('assets') }}"><span class="hub-dot"></span> Asset Inventory <span>→</span></a>
+    <a class="hub-pill" href="{{ url_for('history') }}"><span class="hub-dot"></span> Scan Archive <span>→</span></a>
+  </nav>
+
+  <section class="live-scan-panel" id="liveScanPanel" hidden aria-live="polite" aria-labelledby="liveScanTitle">
+    <div class="live-scan-heading"><div><p class="section-kicker">LIVE SCAN FEED</p><h2 id="liveScanTitle">Walking the surface</h2></div><div style="display:flex;align-items:center;gap:10px;"><button type="button" class="btn-table" onclick="window.WebGuardLive.cancel()">Stop</button><span class="live-pulse" aria-hidden="true"></span></div></div>
+    <div class="live-progress-track"><span id="liveScanProgressBar"></span></div>
+    <div class="live-progress-meta"><span id="liveScanProgressText">Starting checks…</span><span id="liveScanProgressCount">0 / 28 checks</span></div>
+    <div class="live-scan-columns"><div><h3>Current activity</h3><div id="liveScanActivity" class="live-activity-list"></div></div><div><h3>Findings as they arrive</h3><div id="liveScanFindings" class="live-finding-list"><p class="live-empty">No findings received yet.</p></div></div></div>
+    <p id="liveScanError" class="live-error" hidden></p>
+  </section>
+
+  <section class="features-section" aria-labelledby="coverage-title">
+    <div class="section-heading"><div><p class="section-kicker">What gets checked</p><h2 id="coverage-title">A practical first pass</h2></div><p>Findings include the response evidence that triggered them.</p></div>
+    <div class="features-grid">
+      <article class="feature-card"><span class="feature-index">01</span><h3>Web paths &amp; files</h3><p>Enumerate common routes, API paths, backups, and sensitive files with bounded wordlists.</p><a class="feature-link" href="{{ url_for('directory_discovery') }}">Open directory discovery ↗</a></article>
+      <article class="feature-card"><span class="feature-index">02</span><h3>API &amp; GraphQL</h3><p>Look for public API specifications and check common GraphQL endpoints for schema exposure.</p></article>
+      <article class="feature-card"><span class="feature-index">03</span><h3>Crawl &amp; client surface</h3><p>Map same-host links, forms, query parameters, and selected JavaScript assets.</p></article>
+      <article class="feature-card"><span class="feature-index">04</span><h3>DNS &amp; subdomains</h3><p>Review DNS and mail records, and use the dedicated subdomain discovery workflow.</p></article>
+      <article class="feature-card"><span class="feature-index">05</span><h3>Services &amp; TLS</h3><p>Check a bounded set of common ports, certificate details, and TLS configuration.</p></article>
+      <article class="feature-card"><span class="feature-index">06</span><h3>Technology &amp; edge</h3><p>Collect server, framework, CDN, and WAF indicators from public responses.</p></article>
+    </div>
+  </section>
+
+  {% if recent_scans %}
+  <section class="recent-scans-panel" aria-labelledby="recent-title">
+    <div class="panel-header"><div><p class="section-kicker">Your workspace</p><h2 id="recent-title">Recent scans</h2></div><a href="{{ url_for('history') }}" class="view-all-link">All scans <span aria-hidden="true">→</span></a></div>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead><tr><th>Target</th><th>Score</th><th>Grade</th><th>Critical</th><th>High</th><th>Scanned</th><th><span class="visually-hidden">Report</span></th></tr></thead>
+        <tbody>{% for scan in recent_scans %}
+          <tr>
+            <td class="url-cell"><b>{{ scan.hostname }}</b></td>
+            <td><span class="score-pill score-{{ 'good' if scan.score >= 80 else 'medium' if scan.score >= 60 else 'danger' }}">{{ scan.score }}/100</span></td>
+            <td><span class="grade-badge grade-{{ scan.grade }}">{{ scan.grade }}</span></td>
+            <td><span class="badge badge-critical">{{ scan.critical_count }}</span></td>
+            <td><span class="badge badge-high">{{ scan.high_count }}</span></td>
+            <td class="time-cell">{{ scan.scanned_at }}</td>
+            <td><a href="{{ url_for('dashboard', scan_id=scan.id) }}" class="btn-table">Open report <span aria-hidden="true">→</span></a></td>
+          </tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</main>
+
+<script>
+  async function syncSelectedWordlist(selectId, statusId, button) {
+    const listId = document.getElementById(selectId).value;
+    const status = document.getElementById(statusId);
+    if (listId === 'auto') { status.textContent = 'The built-in mix is already available.'; return; }
+    button.disabled = true; status.textContent = 'Downloading selected list…';
+    try {
+      const response = await fetch('{{ url_for("api_sync_wordlists") }}', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({list_ids:[listId]})});
+      const data = await response.json();
+      const item = data.results && data.results[listId];
+      if (!response.ok || !item || item.status !== 'synced') throw new Error(item?.error || data.message || 'Download failed');
+      const option = document.querySelector(`#${selectId} option[value="${listId}"]`);
+      if (option) { option.textContent = option.textContent.replace(' · sync first',''); option.removeAttribute('data-not-installed'); }
+      status.textContent = `Ready: ${item.entries} entries cached locally.`;
+    } catch (error) { status.textContent = `Could not download list: ${error.message}`; }
+    finally { button.disabled = false; }
+  }
+  function setPreset(url) { document.getElementById('urlInput').value = url; document.getElementById('urlInput').focus(); }
+  const customWebInput = document.getElementById('customWebWordlist');
+  const customWebStatus = document.getElementById('customWebWordlistHelp');
+  const webProfile = document.querySelector('#scanForm select[name="profile"]');
+  function updateCustomWebCount() {
+    const count = [...new Set(customWebInput.value.split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'))) ].length;
+    const cap = {quick:30, standard:100, deep:500}[webProfile.value] || 100;
+    customWebStatus.textContent = `${count} custom entries entered. WebGuard validates them, uses them first, and includes up to ${Math.min(count, cap)} in this scan's ${cap}-path profile cap. Reusable lists can be uploaded in Archive → Wordlist Library.`;
+  }
+  customWebInput.addEventListener('input', updateCustomWebCount);
+  webProfile.addEventListener('change', updateCustomWebCount);
+  updateCustomWebCount();
+  document.getElementById('scanForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    const panel = document.getElementById('liveScanPanel');
+    const activity = document.getElementById('liveScanActivity');
+    const findings = document.getElementById('liveScanFindings');
+    const progressBar = document.getElementById('liveScanProgressBar');
+    const progressText = document.getElementById('liveScanProgressText');
+    const progressCount = document.getElementById('liveScanProgressCount');
+    const errorBox = document.getElementById('liveScanError');
+    panel.hidden = false; activity.replaceChildren(); findings.innerHTML = '<p class="live-empty">Waiting for check results…</p>'; errorBox.hidden = true;
+    progressBar.style.width = '0%'; progressText.textContent = 'Connecting to scoped scan worker…';
+    panel.scrollIntoView({behavior:'smooth', block:'start'});
+    window.WebGuardLive.runForm(this, '{{ url_for("stream_website_scan") }}', {
+      onUpdate(data) {
+        if (Number.isFinite(data.completed_checks)) {
+          const total = data.total_checks || 28;
+          progressCount.textContent = `${data.completed_checks} / ${total} checks`;
+          progressBar.style.width = `${Math.min(100, data.completed_checks / total * 100)}%`;
+          progressText.textContent = data.current_check ? `Completed · ${data.current_check}` : 'Running checks…';
+          if (data.current_check) {
+            const row = document.createElement('p'); row.className = 'live-activity-item';
+            row.innerHTML = '<span class="activity-mark">✓</span>'; const text = document.createElement('span'); text.textContent = data.current_check; row.append(text); activity.prepend(row);
+          }
+        } else if (data.kind === 'directory_progress') {
+          progressText.textContent = `Enumerating ${data.path} · HTTP ${data.status_code || 'request failed'}`;
+        } else if (data.kind === 'findings') {
+          if (findings.querySelector('.live-empty')) findings.replaceChildren();
+          (data.items || []).forEach(item => {
+            const row = document.createElement('article'); row.className = 'live-finding-item';
+            const severity = document.createElement('span'); severity.className = `live-severity live-severity-${String(item.severity || 'Info').toLowerCase()}`; severity.textContent = item.severity || 'Info';
+            const title = document.createElement('strong'); title.textContent = item.title || item.id || 'Finding'; row.append(severity, title); findings.prepend(row);
+          });
+        }
+      },
+      onComplete(data) { progressBar.style.width = '100%'; progressText.textContent = `Scan complete · ${data.findings || 0} findings`; progressCount.textContent = 'Opening report…'; if (data.redirect_url) window.location.assign(data.redirect_url); },
+      onError(error) { errorBox.hidden = false; errorBox.textContent = error.message; progressText.textContent = 'Scan stopped'; }
+    });
+  });
+</script>
+{% endblock %}

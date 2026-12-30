@@ -1,0 +1,84 @@
+[
+  {
+    "id": "TPL-WP-USERS-JSON",
+    "title": "WordPress REST API users endpoint exposed",
+    "path": "wp-json/wp/v2/users",
+    "status_in": [200],
+    "content_type_contains": "json",
+    "body_contains": "\"slug\"",
+    "severity": "Low",
+    "cwe": "CWE-200",
+    "recommendation": "Restrict unauthenticated access to /wp-json/wp/v2/users if usernames should not be public."
+  },
+  {
+    "id": "TPL-WP-README",
+    "title": "WordPress readme.html exposed",
+    "path": "readme.html",
+    "status_in": [200],
+    "body_contains": "WordPress",
+    "severity": "Info",
+    "cwe": "CWE-200",
+    "recommendation": "Remove or restrict readme.html to reduce passive CMS version disclosure."
+  },
+  {
+    "id": "TPL-WP-XMLRPC",
+    "title": "WordPress xmlrpc.php endpoint reachable",
+    "path": "xmlrpc.php",
+    "status_in": [200, 405],
+    "body_contains": "XML-RPC",
+    "severity": "Low",
+    "cwe": "CWE-200",
+    "recommendation": "Disable XML-RPC if unused to reduce unnecessary attack surface."
+  },
+  {
+    "id": "TPL-JOOMLA-LANG",
+    "title": "Joomla language metadata XML exposed",
+    "path": "language/en-GB/en-GB.xml",
+    "status_in": [200],
+    "body_contains": "<metafile",
+    "severity": "Info",
+    "cwe": "CWE-200",
+    "recommendation": "Restrict direct access to CMS metadata XML files."
+  },
+  {
+    "id": "TPL-DRUPAL-CHANGELOG",
+    "title": "Drupal CHANGELOG.txt exposed",
+    "path": "CHANGELOG.txt",
+    "status_in": [200],
+    "body_contains": "Drupal ",
+    "severity": "Low",
+    "cwe": "CWE-200",
+    "recommendation": "Block public access to CHANGELOG.txt to avoid disclosing the exact Drupal version."
+  },
+  {
+    "id": "TPL-SECURITY-ADS",
+    "title": "ads.txt file present",
+    "path": "ads.txt",
+    "status_in": [200],
+    "body_contains": "DIRECT",
+    "severity": "Info",
+    "cwe": "CWE-200",
+    "recommendation": "Informational only; review listed authorized sellers periodically."
+  },
+  {
+    "id": "TPL-SPRING-HEALTH",
+    "title": "Spring Boot Actuator health endpoint exposed",
+    "path": "actuator/health",
+    "status_in": [200],
+    "content_type_contains": "json",
+    "body_contains": "\"status\"",
+    "severity": "Info",
+    "cwe": "CWE-200",
+    "recommendation": "Confirm whether public health telemetry is intended and keep sensitive actuator endpoints restricted."
+  },
+  {
+    "id": "TPL-PROM-METRICS",
+    "title": "Prometheus metrics endpoint publicly reachable",
+    "path": "metrics",
+    "status_in": [200],
+    "body_contains": "# HELP ",
+    "severity": "Medium",
+    "cwe": "CWE-200",
+    "recommendation": "Restrict /metrics to internal monitoring networks or authenticated scrapers."
+  }
+]
